@@ -1,5 +1,8 @@
 name: Build C programs
 
+permissions:
+  contents: write
+
 on:
   push:
     branches:
@@ -13,6 +16,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
 
       - name: Install LLVM RISC-V toolchain
         run: sudo apt-get update && sudo apt-get install -y clang lld llvm
@@ -31,9 +37,15 @@ jobs:
             cp "$program_name.elf" "$program_name.bin" "build/$program_name/"
           done
 
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: riscv-build
-          path: |
-            build/
+      - name: Commit build artifacts to main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add build/
+          if git diff --cached --quiet; then
+            echo "Build artifacts are unchanged."
+            exit 0
+          fi
+          git commit -m "ci: update build artifacts [skip ci]"
+          git push origin HEAD:main
