@@ -23,10 +23,16 @@ jobs:
           make CC=clang OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump \
             LDFLAGS="--ld-path=ld.lld -nostdlib -Wl,-e,main"
 
+      - name: Organize build artifacts
+        run: |
+          source_file=$(find . -maxdepth 1 -name '*.c' -print -quit)
+          program_name=$(basename "$source_file" .c)
+          mkdir -p "build/$program_name"
+          cp "$program_name.elf" "$program_name.bin" "build/$program_name/"
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: riscv-build
           path: |
-            *.elf
-            *.bin
+            build/
