@@ -1,0 +1,29 @@
+-v /Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/rtl/pkg/params.sv
+-v /Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/rtl/pkg/cache_types.sv
+-v /Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/rtl/pkg/rv32im_types.sv
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/rtl_unused
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/rtl_wip
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/rtl
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/rtl/helpers
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/rtl/memory
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/rtl/pkg
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/sim/vcs
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/tb/cache_tb
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/tb/common
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/tb/top_tb
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/verilator/hvl/common
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/verilator/hvl/vcs
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/verilator/hvl/verilator
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/rtl_unused
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/rtl_wip
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/rtl
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/rtl/helpers
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/rtl/memory
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/rtl/pkg
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/sim/vcs
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/tb/cache_tb
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/tb/common
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/mp_ooo/tb/top_tb
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/verilator/hvl/common
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/verilator/hvl/vcs
++incdir+/Users/ethanliu/Desktop/IE421CPU/ie421-497_SpOT/OOO_core/verilator/hvl/verilator
