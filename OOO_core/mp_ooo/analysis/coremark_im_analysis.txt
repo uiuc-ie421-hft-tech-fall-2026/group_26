@@ -1,0 +1,169 @@
+==================================================
+Disassembly + Spike Analysis Report
+==================================================
+
+Disassembly file : ../mp_ooo/disassembly/coremark_im.dis
+Spike log file   : ../mp_ooo/spike/coremark_im.log
+
+============ Disassembly Instruction Mix (static) ============
+
+LOADS: 263
+  lbu: 27
+  lh: 39
+  lw: 179
+  lhu: 17
+  lb: 1
+
+STORES: 230
+  sw: 170
+  sb: 22
+  sh: 38
+
+BRANCHES/JUMPS: 374
+  bgeu: 14
+  bnez: 56
+  bltu: 19
+  j: 99
+  beq: 41
+  blez: 7
+  bgez: 1
+  bge: 10
+  bltz: 2
+  bgtz: 3
+  ret: 10
+  beqz: 71
+  jalr: 13
+  bne: 28
+
+ARITHMETIC/LOGIC: 4961
+  neg: 343
+  slli: 421
+  mulhu: 2
+  mul: 13
+  andi: 359
+  or: 10
+  divu: 3
+  srli: 1026
+  addi: 199
+  li: 201
+  slt: 4
+  mv: 177
+  and: 348
+  xor: 674
+  nop: 978
+  ori: 1
+  srai: 20
+  snez: 2
+  sltu: 1
+  lui: 25
+  slti: 9
+  add: 93
+  sltiu: 2
+  not: 2
+  sub: 18
+  auipc: 30
+
+Total categorized (static): 5828
+Total unique PCs in disassembly: 5962
+
+============ Spike Execution Instruction Mix (dynamic) ============
+
+TOTAL INSTRUCTIONS EXECUTED: 304044
+
+LOADS executed: 55398
+  lbu: 9716
+  lh: 17075
+  lw: 27730
+  lhu: 694
+  lb: 183
+
+STORES executed: 15976
+  sw: 13716
+  sb: 671
+  sh: 1589
+
+BRANCHES/JUMPS executed: 60475
+  bgeu: 3082
+  bnez: 11568
+  bltu: 2140
+  j: 2811
+  beq: 13828
+  blez: 206
+  bgez: 101
+  bge: 2152
+  bltz: 206
+  ret: 1247
+  bgtz: 437
+  beqz: 10328
+  jalr: 1247
+  bne: 11122
+
+ARITHMETIC/LOGIC executed: 168156
+  neg: 4697
+  slli: 11405
+  andi: 14284
+  mulhu: 2
+  mul: 9490
+  or: 767
+  srli: 15979
+  addi: 28835
+  li: 15782
+  slt: 1296
+  and: 4702
+  xor: 9487
+  mv: 22817
+  nop: 1
+  ori: 28
+  srai: 8420
+  sltu: 1
+  lui: 176
+  slti: 5
+  add: 17806
+  sltiu: 56
+  sub: 828
+  not: 2
+  auipc: 1290
+
+Unknown/uncategorized: 4039
+
+Load  %: 18.22%
+Store %: 5.25%
+Branch%: 19.89%
+Arith %: 55.31%
+
+============ Disassembly vs Spike PC Comparison ============
+
+Disassembly unique PCs        : 5962
+Spike unique PCs              : 3536
+Shared PCs                    : 3536
+Encoding matches              : 3536
+Encoding mismatches           : 0
+Disassembly PCs missing spike : 2426
+Spike PCs missing disassembly : 0
+
+Encoding match rate: 100.00%
+
+RESULT: All shared PCs match by raw encoding.
+
+Disassembly PCs missing from spike (first 20):
+  PC 0xaaaaa0b8 : dis=0x63 (beqz)
+  PC 0xaaaaa0bc : dis=0x13 (nop)
+  PC 0xaaaaa0c0 : dis=0x13 (nop)
+  PC 0xaaaaa0c4 : dis=0x13 (nop)
+  PC 0xaaaaa0c8 : dis=0x13 (nop)
+  PC 0xaaaaa0cc : dis=0x13 (nop)
+  PC 0xaaaaa0d0 : dis=0x13 (nop)
+  PC 0xaaaaa0d4 : dis=0x13 (nop)
+  PC 0xaaaaa0d8 : dis=0x13 (nop)
+  PC 0xaaaaa0dc : dis=0x13 (nop)
+  PC 0xaaaaa0e0 : dis=0x13 (nop)
+  PC 0xaaaaa0e4 : dis=0x13 (nop)
+  PC 0xaaaaa0e8 : dis=0x13 (nop)
+  PC 0xaaaaa0ec : dis=0x13 (nop)
+  PC 0xaaaaa0f0 : dis=0x13 (nop)
+  PC 0xaaaaa0f4 : dis=0x13 (nop)
+  PC 0xaaaaa0f8 : dis=0x13 (nop)
+  PC 0xaaaaa0fc : dis=0x13 (nop)
+  PC 0xaaaaa100 : dis=0x13 (nop)
+  PC 0xaaaaa104 : dis=0x13 (nop)
+

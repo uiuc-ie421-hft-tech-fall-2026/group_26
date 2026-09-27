@@ -1,0 +1,132 @@
+==================================================
+Disassembly + Spike Analysis Report
+==================================================
+
+Disassembly file : ../mp_ooo/disassembly/compression.dis
+Spike log file   : ../mp_ooo/spike/compression.log
+
+============ Disassembly Instruction Mix (static) ============
+
+LOADS: 10
+  lbu: 2
+  lw: 8
+
+STORES: 30
+  sw: 13
+  sb: 17
+
+BRANCHES/JUMPS: 200
+  bgeu: 10
+  bnez: 3
+  bltu: 42
+  j: 22
+  beq: 3
+  jal: 108
+  ret: 4
+  beqz: 2
+  jalr: 3
+  bne: 2
+  jr: 1
+
+ARITHMETIC/LOGIC: 1102
+  seqz: 1
+  slli: 6
+  andi: 5
+  or: 3
+  addi: 23
+  li: 37
+  sra: 1
+  mv: 8
+  nop: 978
+  lui: 8
+  slti: 5
+  add: 13
+  sub: 3
+  auipc: 11
+
+Total categorized (static): 1342
+Total unique PCs in disassembly: 3302
+
+============ Spike Execution Instruction Mix (dynamic) ============
+
+TOTAL INSTRUCTIONS EXECUTED: 435228
+
+LOADS executed: 46252
+  lbu: 45000
+  lw: 1252
+
+STORES executed: 42509
+  sw: 2500
+  sb: 40009
+
+BRANCHES/JUMPS executed: 65570
+  bgeu: 1
+  bltu: 5312
+  bnez: 3
+  j: 4999
+  beq: 10001
+  beqz: 4999
+  ret: 2
+  jalr: 2
+  jr: 1
+  bne: 40250
+
+ARITHMETIC/LOGIC executed: 280897
+  seqz: 4998
+  slli: 45001
+  andi: 45001
+  or: 40000
+  addi: 90826
+  li: 5036
+  sra: 40000
+  mv: 5
+  nop: 1
+  lui: 8
+  slti: 5
+  add: 10006
+  sub: 2
+  auipc: 8
+
+Unknown/uncategorized: 0
+
+Load  %: 10.63%
+Store %: 9.77%
+Branch%: 15.07%
+Arith %: 64.54%
+
+============ Disassembly vs Spike PC Comparison ============
+
+Disassembly unique PCs        : 3302
+Spike unique PCs              : 157
+Shared PCs                    : 157
+Encoding matches              : 157
+Encoding mismatches           : 0
+Disassembly PCs missing spike : 3145
+Spike PCs missing disassembly : 0
+
+Encoding match rate: 100.00%
+
+RESULT: All shared PCs match by raw encoding.
+
+Disassembly PCs missing from spike (first 20):
+  PC 0xaaaaa094 : dis=0x32023 (sw)
+  PC 0xaaaaa098 : dis=0x430313 (addi)
+  PC 0xaaaaa09c : dis=0xfe736ce3 (bltu)
+  PC 0xaaaaa0b8 : dis=0x63 (beqz)
+  PC 0xaaaaa0bc : dis=0x13 (nop)
+  PC 0xaaaaa0c0 : dis=0x13 (nop)
+  PC 0xaaaaa0c4 : dis=0x13 (nop)
+  PC 0xaaaaa0c8 : dis=0x13 (nop)
+  PC 0xaaaaa0cc : dis=0x13 (nop)
+  PC 0xaaaaa0d0 : dis=0x13 (nop)
+  PC 0xaaaaa0d4 : dis=0x13 (nop)
+  PC 0xaaaaa0d8 : dis=0x13 (nop)
+  PC 0xaaaaa0dc : dis=0x13 (nop)
+  PC 0xaaaaa0e0 : dis=0x13 (nop)
+  PC 0xaaaaa0e4 : dis=0x13 (nop)
+  PC 0xaaaaa0e8 : dis=0x13 (nop)
+  PC 0xaaaaa0ec : dis=0x13 (nop)
+  PC 0xaaaaa0f0 : dis=0x13 (nop)
+  PC 0xaaaaa0f4 : dis=0x13 (nop)
+  PC 0xaaaaa0f8 : dis=0x13 (nop)
+

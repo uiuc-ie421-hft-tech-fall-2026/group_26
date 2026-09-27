@@ -1,0 +1,37 @@
+#!/bin/bash
+
+# Executes _HelperScripts Scripts
+
+# Directory of this script (mp_ooo)
+BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HELPER_DIR="$BASE_DIR/../_HelperScripts"
+
+# Check argument
+if [[ -z "$1" ]]; then
+    echo "Usage: ./exec_script <script_name> [args...]"
+    exit 1
+fi
+
+SCRIPT_NAME="$1"
+
+# Append .sh if not already present
+if [[ "$SCRIPT_NAME" != *.sh ]]; then
+    SCRIPT_NAME="${SCRIPT_NAME}.sh"
+fi
+
+SCRIPT_PATH="$HELPER_DIR/$SCRIPT_NAME"
+
+# Check if script exists
+if [[ ! -f "$SCRIPT_PATH" ]]; then
+    echo "ERROR: Script not found: $SCRIPT_PATH"
+    exit 1
+fi
+
+# Make sure it's executable
+chmod +x "$SCRIPT_PATH"
+
+echo "Running $SCRIPT_NAME from _HelperScripts..."
+echo ""
+
+# Run it (forward all extra args)
+"$SCRIPT_PATH" "${@:2}"

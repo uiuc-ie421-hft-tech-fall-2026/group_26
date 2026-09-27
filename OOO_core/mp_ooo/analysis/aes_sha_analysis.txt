@@ -1,0 +1,150 @@
+==================================================
+Disassembly + Spike Analysis Report
+==================================================
+
+Disassembly file : ../mp_ooo/disassembly/aes_sha.dis
+Spike log file   : ../mp_ooo/spike/aes_sha.log
+
+============ Disassembly Instruction Mix (static) ============
+
+LOADS: 385
+  lbu: 297
+  lh: 1
+  lw: 86
+  lhu: 1
+
+STORES: 292
+  sw: 84
+  sb: 208
+
+BRANCHES/JUMPS: 187
+  bgeu: 8
+  bnez: 7
+  bltu: 8
+  j: 16
+  beq: 8
+  blez: 1
+  bge: 3
+  jal: 11
+  ret: 16
+  beqz: 3
+  jalr: 91
+  blt: 2
+  jr: 1
+  bne: 12
+
+ARITHMETIC/LOGIC: 2075
+  rem: 1
+  neg: 1
+  slli: 122
+  andi: 83
+  srl: 8
+  or: 19
+  srli: 35
+  addi: 111
+  li: 63
+  and: 4
+  xor: 126
+  mv: 136
+  nop: 978
+  ori: 4
+  sltu: 2
+  lui: 21
+  div: 1
+  slti: 5
+  add: 235
+  sub: 5
+  not: 1
+  auipc: 114
+
+Total categorized (static): 2939
+Total unique PCs in disassembly: 4116
+
+============ Spike Execution Instruction Mix (dynamic) ============
+
+TOTAL INSTRUCTIONS EXECUTED: 776008
+
+LOADS executed: 199802
+  lbu: 180424
+  lw: 19378
+
+STORES executed: 98816
+  sw: 7136
+  sb: 91680
+
+BRANCHES/JUMPS executed: 25505
+  bltu: 2
+  bnez: 2920
+  j: 938
+  beq: 816
+  bge: 5110
+  beqz: 72
+  ret: 6574
+  jalr: 6574
+  bne: 2499
+
+ARITHMETIC/LOGIC executed: 451885
+  rem: 2920
+  neg: 73
+  slli: 71332
+  andi: 51262
+  srl: 32
+  or: 7846
+  srli: 29384
+  addi: 18836
+  li: 666
+  and: 2560
+  xor: 97602
+  mv: 15345
+  nop: 1
+  sltu: 10
+  lui: 8
+  div: 730
+  slti: 5
+  add: 142345
+  not: 640
+  auipc: 10288
+
+Unknown/uncategorized: 0
+
+Load  %: 25.75%
+Store %: 12.73%
+Branch%: 3.29%
+Arith %: 58.23%
+
+============ Disassembly vs Spike PC Comparison ============
+
+Disassembly unique PCs        : 4116
+Spike unique PCs              : 1740
+Shared PCs                    : 1740
+Encoding matches              : 1740
+Encoding mismatches           : 0
+Disassembly PCs missing spike : 2376
+Spike PCs missing disassembly : 0
+
+Encoding match rate: 100.00%
+
+RESULT: All shared PCs match by raw encoding.
+
+Disassembly PCs missing from spike (first 20):
+  PC 0xaaaaa094 : dis=0x32023 (sw)
+  PC 0xaaaaa098 : dis=0x430313 (addi)
+  PC 0xaaaaa09c : dis=0xfe736ce3 (bltu)
+  PC 0xaaaaa0b8 : dis=0x63 (beqz)
+  PC 0xaaaaa0bc : dis=0x13 (nop)
+  PC 0xaaaaa0c0 : dis=0x13 (nop)
+  PC 0xaaaaa0c4 : dis=0x13 (nop)
+  PC 0xaaaaa0c8 : dis=0x13 (nop)
+  PC 0xaaaaa0cc : dis=0x13 (nop)
+  PC 0xaaaaa0d0 : dis=0x13 (nop)
+  PC 0xaaaaa0d4 : dis=0x13 (nop)
+  PC 0xaaaaa0d8 : dis=0x13 (nop)
+  PC 0xaaaaa0dc : dis=0x13 (nop)
+  PC 0xaaaaa0e0 : dis=0x13 (nop)
+  PC 0xaaaaa0e4 : dis=0x13 (nop)
+  PC 0xaaaaa0e8 : dis=0x13 (nop)
+  PC 0xaaaaa0ec : dis=0x13 (nop)
+  PC 0xaaaaa0f0 : dis=0x13 (nop)
+  PC 0xaaaaa0f4 : dis=0x13 (nop)
+  PC 0xaaaaa0f8 : dis=0x13 (nop)
+

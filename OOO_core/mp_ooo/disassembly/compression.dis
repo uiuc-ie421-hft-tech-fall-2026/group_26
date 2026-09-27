@@ -1,0 +1,3337 @@
+
+/home/liem2/g_ece411/mp_ooo/build/sim/vcs/top_tb/program.elf:     file format elf32-littleriscv
+
+
+Disassembly of section .init:
+
+aaaaa000 <_start>:
+aaaaa000:	00000013          	nop
+aaaaa004:	00000093          	li	x1,0
+aaaaa008:	00000113          	li	x2,0
+aaaaa00c:	00000193          	li	x3,0
+aaaaa010:	00000213          	li	x4,0
+aaaaa014:	00000293          	li	x5,0
+aaaaa018:	00000313          	li	x6,0
+aaaaa01c:	00000393          	li	x7,0
+aaaaa020:	00000413          	li	x8,0
+aaaaa024:	00000493          	li	x9,0
+aaaaa028:	00000513          	li	x10,0
+aaaaa02c:	00000593          	li	x11,0
+aaaaa030:	00000613          	li	x12,0
+aaaaa034:	00000693          	li	x13,0
+aaaaa038:	00000713          	li	x14,0
+aaaaa03c:	00000793          	li	x15,0
+aaaaa040:	00000813          	li	x16,0
+aaaaa044:	00000893          	li	x17,0
+aaaaa048:	00000913          	li	x18,0
+aaaaa04c:	00000993          	li	x19,0
+aaaaa050:	00000a13          	li	x20,0
+aaaaa054:	00000a93          	li	x21,0
+aaaaa058:	00000b13          	li	x22,0
+aaaaa05c:	00000b93          	li	x23,0
+aaaaa060:	00000c13          	li	x24,0
+aaaaa064:	00000c93          	li	x25,0
+aaaaa068:	00000d13          	li	x26,0
+aaaaa06c:	00000d93          	li	x27,0
+aaaaa070:	00000e13          	li	x28,0
+aaaaa074:	00000e93          	li	x29,0
+aaaaa078:	00000f13          	li	x30,0
+aaaaa07c:	00000f93          	li	x31,0
+
+aaaaa080 <_initbss>:
+aaaaa080:	00005317          	auipc	x6,0x5
+aaaaa084:	f8030313          	addi	x6,x6,-128 # aaaaf000 <__global_pointer$>
+aaaaa088:	00005397          	auipc	x7,0x5
+aaaaa08c:	f7838393          	addi	x7,x7,-136 # aaaaf000 <__global_pointer$>
+aaaaa090:	00730863          	beq	x6,x7,aaaaa0a0 <_setup>
+
+aaaaa094 <_initbss_loop>:
+aaaaa094:	00032023          	sw	x0,0(x6)
+aaaaa098:	00430313          	addi	x6,x6,4
+aaaaa09c:	fe736ce3          	bltu	x6,x7,aaaaa094 <_initbss_loop>
+
+aaaaa0a0 <_setup>:
+aaaaa0a0:	45556117          	auipc	x2,0x45556
+aaaaa0a4:	f6010113          	addi	x2,x2,-160 # f0000000 <_stack_top>
+aaaaa0a8:	00010433          	add	x8,x2,x0
+aaaaa0ac:	00002097          	auipc	x1,0x2
+aaaaa0b0:	030080e7          	jalr	48(x1) # aaaac0dc <main>
+aaaaa0b4:	f0002013          	slti	x0,x0,-256
+
+aaaaa0b8 <_fini>:
+aaaaa0b8:	00000063          	beqz	x0,aaaaa0b8 <_fini>
+aaaaa0bc:	00000013          	nop
+aaaaa0c0:	00000013          	nop
+aaaaa0c4:	00000013          	nop
+aaaaa0c8:	00000013          	nop
+aaaaa0cc:	00000013          	nop
+aaaaa0d0:	00000013          	nop
+aaaaa0d4:	00000013          	nop
+aaaaa0d8:	00000013          	nop
+aaaaa0dc:	00000013          	nop
+aaaaa0e0:	00000013          	nop
+aaaaa0e4:	00000013          	nop
+aaaaa0e8:	00000013          	nop
+aaaaa0ec:	00000013          	nop
+aaaaa0f0:	00000013          	nop
+aaaaa0f4:	00000013          	nop
+aaaaa0f8:	00000013          	nop
+aaaaa0fc:	00000013          	nop
+aaaaa100:	00000013          	nop
+aaaaa104:	00000013          	nop
+aaaaa108:	00000013          	nop
+aaaaa10c:	00000013          	nop
+aaaaa110:	00000013          	nop
+aaaaa114:	00000013          	nop
+aaaaa118:	00000013          	nop
+aaaaa11c:	00000013          	nop
+aaaaa120:	00000013          	nop
+aaaaa124:	00000013          	nop
+aaaaa128:	00000013          	nop
+aaaaa12c:	00000013          	nop
+aaaaa130:	00000013          	nop
+aaaaa134:	00000013          	nop
+aaaaa138:	00000013          	nop
+aaaaa13c:	00000013          	nop
+aaaaa140:	00000013          	nop
+aaaaa144:	00000013          	nop
+aaaaa148:	00000013          	nop
+aaaaa14c:	00000013          	nop
+aaaaa150:	00000013          	nop
+aaaaa154:	00000013          	nop
+aaaaa158:	00000013          	nop
+aaaaa15c:	00000013          	nop
+aaaaa160:	00000013          	nop
+aaaaa164:	00000013          	nop
+aaaaa168:	00000013          	nop
+aaaaa16c:	00000013          	nop
+aaaaa170:	00000013          	nop
+aaaaa174:	00000013          	nop
+aaaaa178:	00000013          	nop
+aaaaa17c:	00000013          	nop
+aaaaa180:	00000013          	nop
+aaaaa184:	00000013          	nop
+aaaaa188:	00000013          	nop
+aaaaa18c:	00000013          	nop
+aaaaa190:	00000013          	nop
+aaaaa194:	00000013          	nop
+aaaaa198:	00000013          	nop
+aaaaa19c:	00000013          	nop
+aaaaa1a0:	00000013          	nop
+aaaaa1a4:	00000013          	nop
+aaaaa1a8:	00000013          	nop
+aaaaa1ac:	00000013          	nop
+aaaaa1b0:	00000013          	nop
+aaaaa1b4:	00000013          	nop
+aaaaa1b8:	00000013          	nop
+aaaaa1bc:	00000013          	nop
+aaaaa1c0:	00000013          	nop
+aaaaa1c4:	00000013          	nop
+aaaaa1c8:	00000013          	nop
+aaaaa1cc:	00000013          	nop
+aaaaa1d0:	00000013          	nop
+aaaaa1d4:	00000013          	nop
+aaaaa1d8:	00000013          	nop
+aaaaa1dc:	00000013          	nop
+aaaaa1e0:	00000013          	nop
+aaaaa1e4:	00000013          	nop
+aaaaa1e8:	00000013          	nop
+aaaaa1ec:	00000013          	nop
+aaaaa1f0:	00000013          	nop
+aaaaa1f4:	00000013          	nop
+aaaaa1f8:	00000013          	nop
+aaaaa1fc:	00000013          	nop
+aaaaa200:	00000013          	nop
+aaaaa204:	00000013          	nop
+aaaaa208:	00000013          	nop
+aaaaa20c:	00000013          	nop
+aaaaa210:	00000013          	nop
+aaaaa214:	00000013          	nop
+aaaaa218:	00000013          	nop
+aaaaa21c:	00000013          	nop
+aaaaa220:	00000013          	nop
+aaaaa224:	00000013          	nop
+aaaaa228:	00000013          	nop
+aaaaa22c:	00000013          	nop
+aaaaa230:	00000013          	nop
+aaaaa234:	00000013          	nop
+aaaaa238:	00000013          	nop
+aaaaa23c:	00000013          	nop
+aaaaa240:	00000013          	nop
+aaaaa244:	00000013          	nop
+aaaaa248:	00000013          	nop
+aaaaa24c:	00000013          	nop
+aaaaa250:	00000013          	nop
+aaaaa254:	00000013          	nop
+aaaaa258:	00000013          	nop
+aaaaa25c:	00000013          	nop
+aaaaa260:	00000013          	nop
+aaaaa264:	00000013          	nop
+aaaaa268:	00000013          	nop
+aaaaa26c:	00000013          	nop
+aaaaa270:	00000013          	nop
+aaaaa274:	00000013          	nop
+aaaaa278:	00000013          	nop
+aaaaa27c:	00000013          	nop
+aaaaa280:	00000013          	nop
+aaaaa284:	00000013          	nop
+aaaaa288:	00000013          	nop
+aaaaa28c:	00000013          	nop
+aaaaa290:	00000013          	nop
+aaaaa294:	00000013          	nop
+aaaaa298:	00000013          	nop
+aaaaa29c:	00000013          	nop
+aaaaa2a0:	00000013          	nop
+aaaaa2a4:	00000013          	nop
+aaaaa2a8:	00000013          	nop
+aaaaa2ac:	00000013          	nop
+aaaaa2b0:	00000013          	nop
+aaaaa2b4:	00000013          	nop
+aaaaa2b8:	00000013          	nop
+aaaaa2bc:	00000013          	nop
+aaaaa2c0:	00000013          	nop
+aaaaa2c4:	00000013          	nop
+aaaaa2c8:	00000013          	nop
+aaaaa2cc:	00000013          	nop
+aaaaa2d0:	00000013          	nop
+aaaaa2d4:	00000013          	nop
+aaaaa2d8:	00000013          	nop
+aaaaa2dc:	00000013          	nop
+aaaaa2e0:	00000013          	nop
+aaaaa2e4:	00000013          	nop
+aaaaa2e8:	00000013          	nop
+aaaaa2ec:	00000013          	nop
+aaaaa2f0:	00000013          	nop
+aaaaa2f4:	00000013          	nop
+aaaaa2f8:	00000013          	nop
+aaaaa2fc:	00000013          	nop
+aaaaa300:	00000013          	nop
+aaaaa304:	00000013          	nop
+aaaaa308:	00000013          	nop
+aaaaa30c:	00000013          	nop
+aaaaa310:	00000013          	nop
+aaaaa314:	00000013          	nop
+aaaaa318:	00000013          	nop
+aaaaa31c:	00000013          	nop
+aaaaa320:	00000013          	nop
+aaaaa324:	00000013          	nop
+aaaaa328:	00000013          	nop
+aaaaa32c:	00000013          	nop
+aaaaa330:	00000013          	nop
+aaaaa334:	00000013          	nop
+aaaaa338:	00000013          	nop
+aaaaa33c:	00000013          	nop
+aaaaa340:	00000013          	nop
+aaaaa344:	00000013          	nop
+aaaaa348:	00000013          	nop
+aaaaa34c:	00000013          	nop
+aaaaa350:	00000013          	nop
+aaaaa354:	00000013          	nop
+aaaaa358:	00000013          	nop
+aaaaa35c:	00000013          	nop
+aaaaa360:	00000013          	nop
+aaaaa364:	00000013          	nop
+aaaaa368:	00000013          	nop
+aaaaa36c:	00000013          	nop
+aaaaa370:	00000013          	nop
+aaaaa374:	00000013          	nop
+aaaaa378:	00000013          	nop
+aaaaa37c:	00000013          	nop
+aaaaa380:	00000013          	nop
+aaaaa384:	00000013          	nop
+aaaaa388:	00000013          	nop
+aaaaa38c:	00000013          	nop
+aaaaa390:	00000013          	nop
+aaaaa394:	00000013          	nop
+aaaaa398:	00000013          	nop
+aaaaa39c:	00000013          	nop
+aaaaa3a0:	00000013          	nop
+aaaaa3a4:	00000013          	nop
+aaaaa3a8:	00000013          	nop
+aaaaa3ac:	00000013          	nop
+aaaaa3b0:	00000013          	nop
+aaaaa3b4:	00000013          	nop
+aaaaa3b8:	00000013          	nop
+aaaaa3bc:	00000013          	nop
+aaaaa3c0:	00000013          	nop
+aaaaa3c4:	00000013          	nop
+aaaaa3c8:	00000013          	nop
+aaaaa3cc:	00000013          	nop
+aaaaa3d0:	00000013          	nop
+aaaaa3d4:	00000013          	nop
+aaaaa3d8:	00000013          	nop
+aaaaa3dc:	00000013          	nop
+aaaaa3e0:	00000013          	nop
+aaaaa3e4:	00000013          	nop
+aaaaa3e8:	00000013          	nop
+aaaaa3ec:	00000013          	nop
+aaaaa3f0:	00000013          	nop
+aaaaa3f4:	00000013          	nop
+aaaaa3f8:	00000013          	nop
+aaaaa3fc:	00000013          	nop
+aaaaa400:	00000013          	nop
+aaaaa404:	00000013          	nop
+aaaaa408:	00000013          	nop
+aaaaa40c:	00000013          	nop
+aaaaa410:	00000013          	nop
+aaaaa414:	00000013          	nop
+aaaaa418:	00000013          	nop
+aaaaa41c:	00000013          	nop
+aaaaa420:	00000013          	nop
+aaaaa424:	00000013          	nop
+aaaaa428:	00000013          	nop
+aaaaa42c:	00000013          	nop
+aaaaa430:	00000013          	nop
+aaaaa434:	00000013          	nop
+aaaaa438:	00000013          	nop
+aaaaa43c:	00000013          	nop
+aaaaa440:	00000013          	nop
+aaaaa444:	00000013          	nop
+aaaaa448:	00000013          	nop
+aaaaa44c:	00000013          	nop
+aaaaa450:	00000013          	nop
+aaaaa454:	00000013          	nop
+aaaaa458:	00000013          	nop
+aaaaa45c:	00000013          	nop
+aaaaa460:	00000013          	nop
+aaaaa464:	00000013          	nop
+aaaaa468:	00000013          	nop
+aaaaa46c:	00000013          	nop
+aaaaa470:	00000013          	nop
+aaaaa474:	00000013          	nop
+aaaaa478:	00000013          	nop
+aaaaa47c:	00000013          	nop
+aaaaa480:	00000013          	nop
+aaaaa484:	00000013          	nop
+aaaaa488:	00000013          	nop
+aaaaa48c:	00000013          	nop
+aaaaa490:	00000013          	nop
+aaaaa494:	00000013          	nop
+aaaaa498:	00000013          	nop
+aaaaa49c:	00000013          	nop
+aaaaa4a0:	00000013          	nop
+aaaaa4a4:	00000013          	nop
+aaaaa4a8:	00000013          	nop
+aaaaa4ac:	00000013          	nop
+aaaaa4b0:	00000013          	nop
+aaaaa4b4:	00000013          	nop
+aaaaa4b8:	00000013          	nop
+aaaaa4bc:	00000013          	nop
+aaaaa4c0:	00000013          	nop
+aaaaa4c4:	00000013          	nop
+aaaaa4c8:	00000013          	nop
+aaaaa4cc:	00000013          	nop
+aaaaa4d0:	00000013          	nop
+aaaaa4d4:	00000013          	nop
+aaaaa4d8:	00000013          	nop
+aaaaa4dc:	00000013          	nop
+aaaaa4e0:	00000013          	nop
+aaaaa4e4:	00000013          	nop
+aaaaa4e8:	00000013          	nop
+aaaaa4ec:	00000013          	nop
+aaaaa4f0:	00000013          	nop
+aaaaa4f4:	00000013          	nop
+aaaaa4f8:	00000013          	nop
+aaaaa4fc:	00000013          	nop
+aaaaa500:	00000013          	nop
+aaaaa504:	00000013          	nop
+aaaaa508:	00000013          	nop
+aaaaa50c:	00000013          	nop
+aaaaa510:	00000013          	nop
+aaaaa514:	00000013          	nop
+aaaaa518:	00000013          	nop
+aaaaa51c:	00000013          	nop
+aaaaa520:	00000013          	nop
+aaaaa524:	00000013          	nop
+aaaaa528:	00000013          	nop
+aaaaa52c:	00000013          	nop
+aaaaa530:	00000013          	nop
+aaaaa534:	00000013          	nop
+aaaaa538:	00000013          	nop
+aaaaa53c:	00000013          	nop
+aaaaa540:	00000013          	nop
+aaaaa544:	00000013          	nop
+aaaaa548:	00000013          	nop
+aaaaa54c:	00000013          	nop
+aaaaa550:	00000013          	nop
+aaaaa554:	00000013          	nop
+aaaaa558:	00000013          	nop
+aaaaa55c:	00000013          	nop
+aaaaa560:	00000013          	nop
+aaaaa564:	00000013          	nop
+aaaaa568:	00000013          	nop
+aaaaa56c:	00000013          	nop
+aaaaa570:	00000013          	nop
+aaaaa574:	00000013          	nop
+aaaaa578:	00000013          	nop
+aaaaa57c:	00000013          	nop
+aaaaa580:	00000013          	nop
+aaaaa584:	00000013          	nop
+aaaaa588:	00000013          	nop
+aaaaa58c:	00000013          	nop
+aaaaa590:	00000013          	nop
+aaaaa594:	00000013          	nop
+aaaaa598:	00000013          	nop
+aaaaa59c:	00000013          	nop
+aaaaa5a0:	00000013          	nop
+aaaaa5a4:	00000013          	nop
+aaaaa5a8:	00000013          	nop
+aaaaa5ac:	00000013          	nop
+aaaaa5b0:	00000013          	nop
+aaaaa5b4:	00000013          	nop
+aaaaa5b8:	00000013          	nop
+aaaaa5bc:	00000013          	nop
+aaaaa5c0:	00000013          	nop
+aaaaa5c4:	00000013          	nop
+aaaaa5c8:	00000013          	nop
+aaaaa5cc:	00000013          	nop
+aaaaa5d0:	00000013          	nop
+aaaaa5d4:	00000013          	nop
+aaaaa5d8:	00000013          	nop
+aaaaa5dc:	00000013          	nop
+aaaaa5e0:	00000013          	nop
+aaaaa5e4:	00000013          	nop
+aaaaa5e8:	00000013          	nop
+aaaaa5ec:	00000013          	nop
+aaaaa5f0:	00000013          	nop
+aaaaa5f4:	00000013          	nop
+aaaaa5f8:	00000013          	nop
+aaaaa5fc:	00000013          	nop
+aaaaa600:	00000013          	nop
+aaaaa604:	00000013          	nop
+aaaaa608:	00000013          	nop
+aaaaa60c:	00000013          	nop
+aaaaa610:	00000013          	nop
+aaaaa614:	00000013          	nop
+aaaaa618:	00000013          	nop
+aaaaa61c:	00000013          	nop
+aaaaa620:	00000013          	nop
+aaaaa624:	00000013          	nop
+aaaaa628:	00000013          	nop
+aaaaa62c:	00000013          	nop
+aaaaa630:	00000013          	nop
+aaaaa634:	00000013          	nop
+aaaaa638:	00000013          	nop
+aaaaa63c:	00000013          	nop
+aaaaa640:	00000013          	nop
+aaaaa644:	00000013          	nop
+aaaaa648:	00000013          	nop
+aaaaa64c:	00000013          	nop
+aaaaa650:	00000013          	nop
+aaaaa654:	00000013          	nop
+aaaaa658:	00000013          	nop
+aaaaa65c:	00000013          	nop
+aaaaa660:	00000013          	nop
+aaaaa664:	00000013          	nop
+aaaaa668:	00000013          	nop
+aaaaa66c:	00000013          	nop
+aaaaa670:	00000013          	nop
+aaaaa674:	00000013          	nop
+aaaaa678:	00000013          	nop
+aaaaa67c:	00000013          	nop
+aaaaa680:	00000013          	nop
+aaaaa684:	00000013          	nop
+aaaaa688:	00000013          	nop
+aaaaa68c:	00000013          	nop
+aaaaa690:	00000013          	nop
+aaaaa694:	00000013          	nop
+aaaaa698:	00000013          	nop
+aaaaa69c:	00000013          	nop
+aaaaa6a0:	00000013          	nop
+aaaaa6a4:	00000013          	nop
+aaaaa6a8:	00000013          	nop
+aaaaa6ac:	00000013          	nop
+aaaaa6b0:	00000013          	nop
+aaaaa6b4:	00000013          	nop
+aaaaa6b8:	00000013          	nop
+aaaaa6bc:	00000013          	nop
+aaaaa6c0:	00000013          	nop
+aaaaa6c4:	00000013          	nop
+aaaaa6c8:	00000013          	nop
+aaaaa6cc:	00000013          	nop
+aaaaa6d0:	00000013          	nop
+aaaaa6d4:	00000013          	nop
+aaaaa6d8:	00000013          	nop
+aaaaa6dc:	00000013          	nop
+aaaaa6e0:	00000013          	nop
+aaaaa6e4:	00000013          	nop
+aaaaa6e8:	00000013          	nop
+aaaaa6ec:	00000013          	nop
+aaaaa6f0:	00000013          	nop
+aaaaa6f4:	00000013          	nop
+aaaaa6f8:	00000013          	nop
+aaaaa6fc:	00000013          	nop
+aaaaa700:	00000013          	nop
+aaaaa704:	00000013          	nop
+aaaaa708:	00000013          	nop
+aaaaa70c:	00000013          	nop
+aaaaa710:	00000013          	nop
+aaaaa714:	00000013          	nop
+aaaaa718:	00000013          	nop
+aaaaa71c:	00000013          	nop
+aaaaa720:	00000013          	nop
+aaaaa724:	00000013          	nop
+aaaaa728:	00000013          	nop
+aaaaa72c:	00000013          	nop
+aaaaa730:	00000013          	nop
+aaaaa734:	00000013          	nop
+aaaaa738:	00000013          	nop
+aaaaa73c:	00000013          	nop
+aaaaa740:	00000013          	nop
+aaaaa744:	00000013          	nop
+aaaaa748:	00000013          	nop
+aaaaa74c:	00000013          	nop
+aaaaa750:	00000013          	nop
+aaaaa754:	00000013          	nop
+aaaaa758:	00000013          	nop
+aaaaa75c:	00000013          	nop
+aaaaa760:	00000013          	nop
+aaaaa764:	00000013          	nop
+aaaaa768:	00000013          	nop
+aaaaa76c:	00000013          	nop
+aaaaa770:	00000013          	nop
+aaaaa774:	00000013          	nop
+aaaaa778:	00000013          	nop
+aaaaa77c:	00000013          	nop
+aaaaa780:	00000013          	nop
+aaaaa784:	00000013          	nop
+aaaaa788:	00000013          	nop
+aaaaa78c:	00000013          	nop
+aaaaa790:	00000013          	nop
+aaaaa794:	00000013          	nop
+aaaaa798:	00000013          	nop
+aaaaa79c:	00000013          	nop
+aaaaa7a0:	00000013          	nop
+aaaaa7a4:	00000013          	nop
+aaaaa7a8:	00000013          	nop
+aaaaa7ac:	00000013          	nop
+aaaaa7b0:	00000013          	nop
+aaaaa7b4:	00000013          	nop
+aaaaa7b8:	00000013          	nop
+aaaaa7bc:	00000013          	nop
+aaaaa7c0:	00000013          	nop
+aaaaa7c4:	00000013          	nop
+aaaaa7c8:	00000013          	nop
+aaaaa7cc:	00000013          	nop
+aaaaa7d0:	00000013          	nop
+aaaaa7d4:	00000013          	nop
+aaaaa7d8:	00000013          	nop
+aaaaa7dc:	00000013          	nop
+aaaaa7e0:	00000013          	nop
+aaaaa7e4:	00000013          	nop
+aaaaa7e8:	00000013          	nop
+aaaaa7ec:	00000013          	nop
+aaaaa7f0:	00000013          	nop
+aaaaa7f4:	00000013          	nop
+aaaaa7f8:	00000013          	nop
+aaaaa7fc:	00000013          	nop
+aaaaa800:	00000013          	nop
+aaaaa804:	00000013          	nop
+aaaaa808:	00000013          	nop
+aaaaa80c:	00000013          	nop
+aaaaa810:	00000013          	nop
+aaaaa814:	00000013          	nop
+aaaaa818:	00000013          	nop
+aaaaa81c:	00000013          	nop
+aaaaa820:	00000013          	nop
+aaaaa824:	00000013          	nop
+aaaaa828:	00000013          	nop
+aaaaa82c:	00000013          	nop
+aaaaa830:	00000013          	nop
+aaaaa834:	00000013          	nop
+aaaaa838:	00000013          	nop
+aaaaa83c:	00000013          	nop
+aaaaa840:	00000013          	nop
+aaaaa844:	00000013          	nop
+aaaaa848:	00000013          	nop
+aaaaa84c:	00000013          	nop
+aaaaa850:	00000013          	nop
+aaaaa854:	00000013          	nop
+aaaaa858:	00000013          	nop
+aaaaa85c:	00000013          	nop
+aaaaa860:	00000013          	nop
+aaaaa864:	00000013          	nop
+aaaaa868:	00000013          	nop
+aaaaa86c:	00000013          	nop
+aaaaa870:	00000013          	nop
+aaaaa874:	00000013          	nop
+aaaaa878:	00000013          	nop
+aaaaa87c:	00000013          	nop
+aaaaa880:	00000013          	nop
+aaaaa884:	00000013          	nop
+aaaaa888:	00000013          	nop
+aaaaa88c:	00000013          	nop
+aaaaa890:	00000013          	nop
+aaaaa894:	00000013          	nop
+aaaaa898:	00000013          	nop
+aaaaa89c:	00000013          	nop
+aaaaa8a0:	00000013          	nop
+aaaaa8a4:	00000013          	nop
+aaaaa8a8:	00000013          	nop
+aaaaa8ac:	00000013          	nop
+aaaaa8b0:	00000013          	nop
+aaaaa8b4:	00000013          	nop
+aaaaa8b8:	00000013          	nop
+aaaaa8bc:	00000013          	nop
+aaaaa8c0:	00000013          	nop
+aaaaa8c4:	00000013          	nop
+aaaaa8c8:	00000013          	nop
+aaaaa8cc:	00000013          	nop
+aaaaa8d0:	00000013          	nop
+aaaaa8d4:	00000013          	nop
+aaaaa8d8:	00000013          	nop
+aaaaa8dc:	00000013          	nop
+aaaaa8e0:	00000013          	nop
+aaaaa8e4:	00000013          	nop
+aaaaa8e8:	00000013          	nop
+aaaaa8ec:	00000013          	nop
+aaaaa8f0:	00000013          	nop
+aaaaa8f4:	00000013          	nop
+aaaaa8f8:	00000013          	nop
+aaaaa8fc:	00000013          	nop
+aaaaa900:	00000013          	nop
+aaaaa904:	00000013          	nop
+aaaaa908:	00000013          	nop
+aaaaa90c:	00000013          	nop
+aaaaa910:	00000013          	nop
+aaaaa914:	00000013          	nop
+aaaaa918:	00000013          	nop
+aaaaa91c:	00000013          	nop
+aaaaa920:	00000013          	nop
+aaaaa924:	00000013          	nop
+aaaaa928:	00000013          	nop
+aaaaa92c:	00000013          	nop
+aaaaa930:	00000013          	nop
+aaaaa934:	00000013          	nop
+aaaaa938:	00000013          	nop
+aaaaa93c:	00000013          	nop
+aaaaa940:	00000013          	nop
+aaaaa944:	00000013          	nop
+aaaaa948:	00000013          	nop
+aaaaa94c:	00000013          	nop
+aaaaa950:	00000013          	nop
+aaaaa954:	00000013          	nop
+aaaaa958:	00000013          	nop
+aaaaa95c:	00000013          	nop
+aaaaa960:	00000013          	nop
+aaaaa964:	00000013          	nop
+aaaaa968:	00000013          	nop
+aaaaa96c:	00000013          	nop
+aaaaa970:	00000013          	nop
+aaaaa974:	00000013          	nop
+aaaaa978:	00000013          	nop
+aaaaa97c:	00000013          	nop
+aaaaa980:	00000013          	nop
+aaaaa984:	00000013          	nop
+aaaaa988:	00000013          	nop
+aaaaa98c:	00000013          	nop
+aaaaa990:	00000013          	nop
+aaaaa994:	00000013          	nop
+aaaaa998:	00000013          	nop
+aaaaa99c:	00000013          	nop
+aaaaa9a0:	00000013          	nop
+aaaaa9a4:	00000013          	nop
+aaaaa9a8:	00000013          	nop
+aaaaa9ac:	00000013          	nop
+aaaaa9b0:	00000013          	nop
+aaaaa9b4:	00000013          	nop
+aaaaa9b8:	00000013          	nop
+aaaaa9bc:	00000013          	nop
+aaaaa9c0:	00000013          	nop
+aaaaa9c4:	00000013          	nop
+aaaaa9c8:	00000013          	nop
+aaaaa9cc:	00000013          	nop
+aaaaa9d0:	00000013          	nop
+aaaaa9d4:	00000013          	nop
+aaaaa9d8:	00000013          	nop
+aaaaa9dc:	00000013          	nop
+aaaaa9e0:	00000013          	nop
+aaaaa9e4:	00000013          	nop
+aaaaa9e8:	00000013          	nop
+aaaaa9ec:	00000013          	nop
+aaaaa9f0:	00000013          	nop
+aaaaa9f4:	00000013          	nop
+aaaaa9f8:	00000013          	nop
+aaaaa9fc:	00000013          	nop
+aaaaaa00:	00000013          	nop
+aaaaaa04:	00000013          	nop
+aaaaaa08:	00000013          	nop
+aaaaaa0c:	00000013          	nop
+aaaaaa10:	00000013          	nop
+aaaaaa14:	00000013          	nop
+aaaaaa18:	00000013          	nop
+aaaaaa1c:	00000013          	nop
+aaaaaa20:	00000013          	nop
+aaaaaa24:	00000013          	nop
+aaaaaa28:	00000013          	nop
+aaaaaa2c:	00000013          	nop
+aaaaaa30:	00000013          	nop
+aaaaaa34:	00000013          	nop
+aaaaaa38:	00000013          	nop
+aaaaaa3c:	00000013          	nop
+aaaaaa40:	00000013          	nop
+aaaaaa44:	00000013          	nop
+aaaaaa48:	00000013          	nop
+aaaaaa4c:	00000013          	nop
+aaaaaa50:	00000013          	nop
+aaaaaa54:	00000013          	nop
+aaaaaa58:	00000013          	nop
+aaaaaa5c:	00000013          	nop
+aaaaaa60:	00000013          	nop
+aaaaaa64:	00000013          	nop
+aaaaaa68:	00000013          	nop
+aaaaaa6c:	00000013          	nop
+aaaaaa70:	00000013          	nop
+aaaaaa74:	00000013          	nop
+aaaaaa78:	00000013          	nop
+aaaaaa7c:	00000013          	nop
+aaaaaa80:	00000013          	nop
+aaaaaa84:	00000013          	nop
+aaaaaa88:	00000013          	nop
+aaaaaa8c:	00000013          	nop
+aaaaaa90:	00000013          	nop
+aaaaaa94:	00000013          	nop
+aaaaaa98:	00000013          	nop
+aaaaaa9c:	00000013          	nop
+aaaaaaa0:	00000013          	nop
+aaaaaaa4:	00000013          	nop
+aaaaaaa8:	00000013          	nop
+aaaaaaac:	00000013          	nop
+aaaaaab0:	00000013          	nop
+aaaaaab4:	00000013          	nop
+aaaaaab8:	00000013          	nop
+aaaaaabc:	00000013          	nop
+aaaaaac0:	00000013          	nop
+aaaaaac4:	00000013          	nop
+aaaaaac8:	00000013          	nop
+aaaaaacc:	00000013          	nop
+aaaaaad0:	00000013          	nop
+aaaaaad4:	00000013          	nop
+aaaaaad8:	00000013          	nop
+aaaaaadc:	00000013          	nop
+aaaaaae0:	00000013          	nop
+aaaaaae4:	00000013          	nop
+aaaaaae8:	00000013          	nop
+aaaaaaec:	00000013          	nop
+aaaaaaf0:	00000013          	nop
+aaaaaaf4:	00000013          	nop
+aaaaaaf8:	00000013          	nop
+aaaaaafc:	00000013          	nop
+aaaaab00:	00000013          	nop
+aaaaab04:	00000013          	nop
+aaaaab08:	00000013          	nop
+aaaaab0c:	00000013          	nop
+aaaaab10:	00000013          	nop
+aaaaab14:	00000013          	nop
+aaaaab18:	00000013          	nop
+aaaaab1c:	00000013          	nop
+aaaaab20:	00000013          	nop
+aaaaab24:	00000013          	nop
+aaaaab28:	00000013          	nop
+aaaaab2c:	00000013          	nop
+aaaaab30:	00000013          	nop
+aaaaab34:	00000013          	nop
+aaaaab38:	00000013          	nop
+aaaaab3c:	00000013          	nop
+aaaaab40:	00000013          	nop
+aaaaab44:	00000013          	nop
+aaaaab48:	00000013          	nop
+aaaaab4c:	00000013          	nop
+aaaaab50:	00000013          	nop
+aaaaab54:	00000013          	nop
+aaaaab58:	00000013          	nop
+aaaaab5c:	00000013          	nop
+aaaaab60:	00000013          	nop
+aaaaab64:	00000013          	nop
+aaaaab68:	00000013          	nop
+aaaaab6c:	00000013          	nop
+aaaaab70:	00000013          	nop
+aaaaab74:	00000013          	nop
+aaaaab78:	00000013          	nop
+aaaaab7c:	00000013          	nop
+aaaaab80:	00000013          	nop
+aaaaab84:	00000013          	nop
+aaaaab88:	00000013          	nop
+aaaaab8c:	00000013          	nop
+aaaaab90:	00000013          	nop
+aaaaab94:	00000013          	nop
+aaaaab98:	00000013          	nop
+aaaaab9c:	00000013          	nop
+aaaaaba0:	00000013          	nop
+aaaaaba4:	00000013          	nop
+aaaaaba8:	00000013          	nop
+aaaaabac:	00000013          	nop
+aaaaabb0:	00000013          	nop
+aaaaabb4:	00000013          	nop
+aaaaabb8:	00000013          	nop
+aaaaabbc:	00000013          	nop
+aaaaabc0:	00000013          	nop
+aaaaabc4:	00000013          	nop
+aaaaabc8:	00000013          	nop
+aaaaabcc:	00000013          	nop
+aaaaabd0:	00000013          	nop
+aaaaabd4:	00000013          	nop
+aaaaabd8:	00000013          	nop
+aaaaabdc:	00000013          	nop
+aaaaabe0:	00000013          	nop
+aaaaabe4:	00000013          	nop
+aaaaabe8:	00000013          	nop
+aaaaabec:	00000013          	nop
+aaaaabf0:	00000013          	nop
+aaaaabf4:	00000013          	nop
+aaaaabf8:	00000013          	nop
+aaaaabfc:	00000013          	nop
+aaaaac00:	00000013          	nop
+aaaaac04:	00000013          	nop
+aaaaac08:	00000013          	nop
+aaaaac0c:	00000013          	nop
+aaaaac10:	00000013          	nop
+aaaaac14:	00000013          	nop
+aaaaac18:	00000013          	nop
+aaaaac1c:	00000013          	nop
+aaaaac20:	00000013          	nop
+aaaaac24:	00000013          	nop
+aaaaac28:	00000013          	nop
+aaaaac2c:	00000013          	nop
+aaaaac30:	00000013          	nop
+aaaaac34:	00000013          	nop
+aaaaac38:	00000013          	nop
+aaaaac3c:	00000013          	nop
+aaaaac40:	00000013          	nop
+aaaaac44:	00000013          	nop
+aaaaac48:	00000013          	nop
+aaaaac4c:	00000013          	nop
+aaaaac50:	00000013          	nop
+aaaaac54:	00000013          	nop
+aaaaac58:	00000013          	nop
+aaaaac5c:	00000013          	nop
+aaaaac60:	00000013          	nop
+aaaaac64:	00000013          	nop
+aaaaac68:	00000013          	nop
+aaaaac6c:	00000013          	nop
+aaaaac70:	00000013          	nop
+aaaaac74:	00000013          	nop
+aaaaac78:	00000013          	nop
+aaaaac7c:	00000013          	nop
+aaaaac80:	00000013          	nop
+aaaaac84:	00000013          	nop
+aaaaac88:	00000013          	nop
+aaaaac8c:	00000013          	nop
+aaaaac90:	00000013          	nop
+aaaaac94:	00000013          	nop
+aaaaac98:	00000013          	nop
+aaaaac9c:	00000013          	nop
+aaaaaca0:	00000013          	nop
+aaaaaca4:	00000013          	nop
+aaaaaca8:	00000013          	nop
+aaaaacac:	00000013          	nop
+aaaaacb0:	00000013          	nop
+aaaaacb4:	00000013          	nop
+aaaaacb8:	00000013          	nop
+aaaaacbc:	00000013          	nop
+aaaaacc0:	00000013          	nop
+aaaaacc4:	00000013          	nop
+aaaaacc8:	00000013          	nop
+aaaaaccc:	00000013          	nop
+aaaaacd0:	00000013          	nop
+aaaaacd4:	00000013          	nop
+aaaaacd8:	00000013          	nop
+aaaaacdc:	00000013          	nop
+aaaaace0:	00000013          	nop
+aaaaace4:	00000013          	nop
+aaaaace8:	00000013          	nop
+aaaaacec:	00000013          	nop
+aaaaacf0:	00000013          	nop
+aaaaacf4:	00000013          	nop
+aaaaacf8:	00000013          	nop
+aaaaacfc:	00000013          	nop
+aaaaad00:	00000013          	nop
+aaaaad04:	00000013          	nop
+aaaaad08:	00000013          	nop
+aaaaad0c:	00000013          	nop
+aaaaad10:	00000013          	nop
+aaaaad14:	00000013          	nop
+aaaaad18:	00000013          	nop
+aaaaad1c:	00000013          	nop
+aaaaad20:	00000013          	nop
+aaaaad24:	00000013          	nop
+aaaaad28:	00000013          	nop
+aaaaad2c:	00000013          	nop
+aaaaad30:	00000013          	nop
+aaaaad34:	00000013          	nop
+aaaaad38:	00000013          	nop
+aaaaad3c:	00000013          	nop
+aaaaad40:	00000013          	nop
+aaaaad44:	00000013          	nop
+aaaaad48:	00000013          	nop
+aaaaad4c:	00000013          	nop
+aaaaad50:	00000013          	nop
+aaaaad54:	00000013          	nop
+aaaaad58:	00000013          	nop
+aaaaad5c:	00000013          	nop
+aaaaad60:	00000013          	nop
+aaaaad64:	00000013          	nop
+aaaaad68:	00000013          	nop
+aaaaad6c:	00000013          	nop
+aaaaad70:	00000013          	nop
+aaaaad74:	00000013          	nop
+aaaaad78:	00000013          	nop
+aaaaad7c:	00000013          	nop
+aaaaad80:	00000013          	nop
+aaaaad84:	00000013          	nop
+aaaaad88:	00000013          	nop
+aaaaad8c:	00000013          	nop
+aaaaad90:	00000013          	nop
+aaaaad94:	00000013          	nop
+aaaaad98:	00000013          	nop
+aaaaad9c:	00000013          	nop
+aaaaada0:	00000013          	nop
+aaaaada4:	00000013          	nop
+aaaaada8:	00000013          	nop
+aaaaadac:	00000013          	nop
+aaaaadb0:	00000013          	nop
+aaaaadb4:	00000013          	nop
+aaaaadb8:	00000013          	nop
+aaaaadbc:	00000013          	nop
+aaaaadc0:	00000013          	nop
+aaaaadc4:	00000013          	nop
+aaaaadc8:	00000013          	nop
+aaaaadcc:	00000013          	nop
+aaaaadd0:	00000013          	nop
+aaaaadd4:	00000013          	nop
+aaaaadd8:	00000013          	nop
+aaaaaddc:	00000013          	nop
+aaaaade0:	00000013          	nop
+aaaaade4:	00000013          	nop
+aaaaade8:	00000013          	nop
+aaaaadec:	00000013          	nop
+aaaaadf0:	00000013          	nop
+aaaaadf4:	00000013          	nop
+aaaaadf8:	00000013          	nop
+aaaaadfc:	00000013          	nop
+aaaaae00:	00000013          	nop
+aaaaae04:	00000013          	nop
+aaaaae08:	00000013          	nop
+aaaaae0c:	00000013          	nop
+aaaaae10:	00000013          	nop
+aaaaae14:	00000013          	nop
+aaaaae18:	00000013          	nop
+aaaaae1c:	00000013          	nop
+aaaaae20:	00000013          	nop
+aaaaae24:	00000013          	nop
+aaaaae28:	00000013          	nop
+aaaaae2c:	00000013          	nop
+aaaaae30:	00000013          	nop
+aaaaae34:	00000013          	nop
+aaaaae38:	00000013          	nop
+aaaaae3c:	00000013          	nop
+aaaaae40:	00000013          	nop
+aaaaae44:	00000013          	nop
+aaaaae48:	00000013          	nop
+aaaaae4c:	00000013          	nop
+aaaaae50:	00000013          	nop
+aaaaae54:	00000013          	nop
+aaaaae58:	00000013          	nop
+aaaaae5c:	00000013          	nop
+aaaaae60:	00000013          	nop
+aaaaae64:	00000013          	nop
+aaaaae68:	00000013          	nop
+aaaaae6c:	00000013          	nop
+aaaaae70:	00000013          	nop
+aaaaae74:	00000013          	nop
+aaaaae78:	00000013          	nop
+aaaaae7c:	00000013          	nop
+aaaaae80:	00000013          	nop
+aaaaae84:	00000013          	nop
+aaaaae88:	00000013          	nop
+aaaaae8c:	00000013          	nop
+aaaaae90:	00000013          	nop
+aaaaae94:	00000013          	nop
+aaaaae98:	00000013          	nop
+aaaaae9c:	00000013          	nop
+aaaaaea0:	00000013          	nop
+aaaaaea4:	00000013          	nop
+aaaaaea8:	00000013          	nop
+aaaaaeac:	00000013          	nop
+aaaaaeb0:	00000013          	nop
+aaaaaeb4:	00000013          	nop
+aaaaaeb8:	00000013          	nop
+aaaaaebc:	00000013          	nop
+aaaaaec0:	00000013          	nop
+aaaaaec4:	00000013          	nop
+aaaaaec8:	00000013          	nop
+aaaaaecc:	00000013          	nop
+aaaaaed0:	00000013          	nop
+aaaaaed4:	00000013          	nop
+aaaaaed8:	00000013          	nop
+aaaaaedc:	00000013          	nop
+aaaaaee0:	00000013          	nop
+aaaaaee4:	00000013          	nop
+aaaaaee8:	00000013          	nop
+aaaaaeec:	00000013          	nop
+aaaaaef0:	00000013          	nop
+aaaaaef4:	00000013          	nop
+aaaaaef8:	00000013          	nop
+aaaaaefc:	00000013          	nop
+aaaaaf00:	00000013          	nop
+aaaaaf04:	00000013          	nop
+aaaaaf08:	00000013          	nop
+aaaaaf0c:	00000013          	nop
+aaaaaf10:	00000013          	nop
+aaaaaf14:	00000013          	nop
+aaaaaf18:	00000013          	nop
+aaaaaf1c:	00000013          	nop
+aaaaaf20:	00000013          	nop
+aaaaaf24:	00000013          	nop
+aaaaaf28:	00000013          	nop
+aaaaaf2c:	00000013          	nop
+aaaaaf30:	00000013          	nop
+aaaaaf34:	00000013          	nop
+aaaaaf38:	00000013          	nop
+aaaaaf3c:	00000013          	nop
+aaaaaf40:	00000013          	nop
+aaaaaf44:	00000013          	nop
+aaaaaf48:	00000013          	nop
+aaaaaf4c:	00000013          	nop
+aaaaaf50:	00000013          	nop
+aaaaaf54:	00000013          	nop
+aaaaaf58:	00000013          	nop
+aaaaaf5c:	00000013          	nop
+aaaaaf60:	00000013          	nop
+aaaaaf64:	00000013          	nop
+aaaaaf68:	00000013          	nop
+aaaaaf6c:	00000013          	nop
+aaaaaf70:	00000013          	nop
+aaaaaf74:	00000013          	nop
+aaaaaf78:	00000013          	nop
+aaaaaf7c:	00000013          	nop
+aaaaaf80:	00000013          	nop
+aaaaaf84:	00000013          	nop
+aaaaaf88:	00000013          	nop
+aaaaaf8c:	00000013          	nop
+aaaaaf90:	00000013          	nop
+aaaaaf94:	00000013          	nop
+aaaaaf98:	00000013          	nop
+aaaaaf9c:	00000013          	nop
+aaaaafa0:	00000013          	nop
+aaaaafa4:	00000013          	nop
+aaaaafa8:	00000013          	nop
+aaaaafac:	00000013          	nop
+aaaaafb0:	00000013          	nop
+aaaaafb4:	00000013          	nop
+aaaaafb8:	00000013          	nop
+aaaaafbc:	00000013          	nop
+aaaaafc0:	00000013          	nop
+aaaaafc4:	00000013          	nop
+aaaaafc8:	00000013          	nop
+aaaaafcc:	00000013          	nop
+aaaaafd0:	00000013          	nop
+aaaaafd4:	00000013          	nop
+aaaaafd8:	00000013          	nop
+aaaaafdc:	00000013          	nop
+aaaaafe0:	00000013          	nop
+aaaaafe4:	00000013          	nop
+aaaaafe8:	00000013          	nop
+aaaaafec:	00000013          	nop
+aaaaaff0:	00000013          	nop
+aaaaaff4:	00000013          	nop
+aaaaaff8:	00000013          	nop
+aaaaaffc:	00000013          	nop
+
+aaaab000 <_sbrk>:
+aaaab000:	00002297          	auipc	x5,0x2
+aaaab004:	0002a283          	lw	x5,0(x5) # aaaad000 <_data_vma_start>
+aaaab008:	00550533          	add	x10,x10,x5
+aaaab00c:	00002317          	auipc	x6,0x2
+aaaab010:	fea32a23          	sw	x10,-12(x6) # aaaad000 <_data_vma_start>
+aaaab014:	00028513          	mv	x10,x5
+aaaab018:	00008067          	ret
+	...
+
+Disassembly of section .text:
+
+aaaac000 <memset>:
+aaaac000:	00f00313          	li	x6,15
+aaaac004:	00050713          	mv	x14,x10
+aaaac008:	02c37e63          	bgeu	x6,x12,aaaac044 <memset+0x44>
+aaaac00c:	00f77793          	andi	x15,x14,15
+aaaac010:	0a079063          	bnez	x15,aaaac0b0 <memset+0xb0>
+aaaac014:	08059263          	bnez	x11,aaaac098 <memset+0x98>
+aaaac018:	ff067693          	andi	x13,x12,-16
+aaaac01c:	00f67613          	andi	x12,x12,15
+aaaac020:	00e686b3          	add	x13,x13,x14
+aaaac024:	00b72023          	sw	x11,0(x14)
+aaaac028:	00b72223          	sw	x11,4(x14)
+aaaac02c:	00b72423          	sw	x11,8(x14)
+aaaac030:	00b72623          	sw	x11,12(x14)
+aaaac034:	01070713          	addi	x14,x14,16
+aaaac038:	fed766e3          	bltu	x14,x13,aaaac024 <memset+0x24>
+aaaac03c:	00061463          	bnez	x12,aaaac044 <memset+0x44>
+aaaac040:	00008067          	ret
+aaaac044:	40c306b3          	sub	x13,x6,x12
+aaaac048:	00269693          	slli	x13,x13,0x2
+aaaac04c:	00000297          	auipc	x5,0x0
+aaaac050:	005686b3          	add	x13,x13,x5
+aaaac054:	00c68067          	jr	12(x13)
+aaaac058:	00b70723          	sb	x11,14(x14)
+aaaac05c:	00b706a3          	sb	x11,13(x14)
+aaaac060:	00b70623          	sb	x11,12(x14)
+aaaac064:	00b705a3          	sb	x11,11(x14)
+aaaac068:	00b70523          	sb	x11,10(x14)
+aaaac06c:	00b704a3          	sb	x11,9(x14)
+aaaac070:	00b70423          	sb	x11,8(x14)
+aaaac074:	00b703a3          	sb	x11,7(x14)
+aaaac078:	00b70323          	sb	x11,6(x14)
+aaaac07c:	00b702a3          	sb	x11,5(x14)
+aaaac080:	00b70223          	sb	x11,4(x14)
+aaaac084:	00b701a3          	sb	x11,3(x14)
+aaaac088:	00b70123          	sb	x11,2(x14)
+aaaac08c:	00b700a3          	sb	x11,1(x14)
+aaaac090:	00b70023          	sb	x11,0(x14)
+aaaac094:	00008067          	ret
+aaaac098:	0ff5f593          	zext.b	x11,x11
+aaaac09c:	00859693          	slli	x13,x11,0x8
+aaaac0a0:	00d5e5b3          	or	x11,x11,x13
+aaaac0a4:	01059693          	slli	x13,x11,0x10
+aaaac0a8:	00d5e5b3          	or	x11,x11,x13
+aaaac0ac:	f6dff06f          	j	aaaac018 <memset+0x18>
+aaaac0b0:	00279693          	slli	x13,x15,0x2
+aaaac0b4:	00000297          	auipc	x5,0x0
+aaaac0b8:	005686b3          	add	x13,x13,x5
+aaaac0bc:	00008293          	mv	x5,x1
+aaaac0c0:	fa0680e7          	jalr	-96(x13)
+aaaac0c4:	00028093          	mv	x1,x5
+aaaac0c8:	ff078793          	addi	x15,x15,-16
+aaaac0cc:	40f70733          	sub	x14,x14,x15
+aaaac0d0:	00f60633          	add	x12,x12,x15
+aaaac0d4:	f6c378e3          	bgeu	x6,x12,aaaac044 <memset+0x44>
+aaaac0d8:	f3dff06f          	j	aaaac014 <memset+0x14>
+
+aaaac0dc <main>:
+aaaac0dc:	8e010113          	addi	x2,x2,-1824
+aaaac0e0:	70112e23          	sw	x1,1820(x2)
+aaaac0e4:	70812c23          	sw	x8,1816(x2)
+aaaac0e8:	ffffe2b7          	lui	x5,0xffffe
+aaaac0ec:	00510133          	add	x2,x2,x5
+aaaac0f0:	00001717          	auipc	x14,0x1
+aaaac0f4:	f1470713          	addi	x14,x14,-236 # aaaad004 <_data_vma_start+0x4>
+aaaac0f8:	000017b7          	lui	x15,0x1
+aaaac0fc:	38878793          	addi	x15,x15,904 # 1388 <_start-0xaaaa8c78>
+aaaac100:	00f107b3          	add	x15,x2,x15
+aaaac104:	00002697          	auipc	x13,0x2
+aaaac108:	28868693          	addi	x13,x13,648 # aaaae38c <_data_vma_start+0x138c>
+aaaac10c:	00072883          	lw	x17,0(x14)
+aaaac110:	00472803          	lw	x16,4(x14)
+aaaac114:	00872503          	lw	x10,8(x14)
+aaaac118:	00c72583          	lw	x11,12(x14)
+aaaac11c:	01072603          	lw	x12,16(x14)
+aaaac120:	0117a023          	sw	x17,0(x15)
+aaaac124:	0107a223          	sw	x16,4(x15)
+aaaac128:	00a7a423          	sw	x10,8(x15)
+aaaac12c:	00b7a623          	sw	x11,12(x15)
+aaaac130:	00c7a823          	sw	x12,16(x15)
+aaaac134:	01470713          	addi	x14,x14,20
+aaaac138:	01478793          	addi	x15,x15,20
+aaaac13c:	fcd718e3          	bne	x14,x13,aaaac10c <main+0x30>
+aaaac140:	000018b7          	lui	x17,0x1
+aaaac144:	38888413          	addi	x8,x17,904 # 1388 <_start-0xaaaa8c78>
+aaaac148:	00040613          	mv	x12,x8
+aaaac14c:	00000593          	li	x11,0
+aaaac150:	00010513          	mv	x10,x2
+aaaac154:	00000097          	auipc	x1,0x0
+aaaac158:	eac080e7          	jalr	-340(x1) # aaaac000 <memset>
+aaaac15c:	00102013          	slti	x0,x0,1
+aaaac160:	000027b7          	lui	x15,0x2
+aaaac164:	71078793          	addi	x15,x15,1808 # 2710 <_start-0xaaaa78f0>
+aaaac168:	002787b3          	add	x15,x15,x2
+aaaac16c:	408788b3          	sub	x17,x15,x8
+aaaac170:	00000313          	li	x6,0
+aaaac174:	00000813          	li	x16,0
+aaaac178:	00001f37          	lui	x30,0x1
+aaaac17c:	ea6f0f13          	addi	x30,x30,-346 # ea6 <_start-0xaaaa915a>
+aaaac180:	00010e13          	mv	x28,x2
+aaaac184:	00800513          	li	x10,8
+aaaac188:	00001eb7          	lui	x29,0x1
+aaaac18c:	387e8e93          	addi	x29,x29,903 # 1387 <_start-0xaaaa8c79>
+aaaac190:	00040f93          	mv	x31,x8
+aaaac194:	04c0006f          	j	aaaac1e0 <main+0x104>
+aaaac198:	00302013          	slti	x0,x0,3
+aaaac19c:	0008c583          	lbu	x11,0(x17)
+aaaac1a0:	00331713          	slli	x14,x6,0x3
+aaaac1a4:	00ee0733          	add	x14,x28,x14
+aaaac1a8:	00000693          	li	x13,0
+aaaac1ac:	00074783          	lbu	x15,0(x14)
+aaaac1b0:	00179793          	slli	x15,x15,0x1
+aaaac1b4:	40d5d633          	sra	x12,x11,x13
+aaaac1b8:	00167613          	andi	x12,x12,1
+aaaac1bc:	00c7e7b3          	or	x15,x15,x12
+aaaac1c0:	00f70023          	sb	x15,0(x14)
+aaaac1c4:	00168693          	addi	x13,x13,1
+aaaac1c8:	00170713          	addi	x14,x14,1
+aaaac1cc:	fea690e3          	bne	x13,x10,aaaac1ac <main+0xd0>
+aaaac1d0:	00180813          	addi	x16,x16,1
+aaaac1d4:	026ee263          	bltu	x29,x6,aaaac1f8 <main+0x11c>
+aaaac1d8:	00188893          	addi	x17,x17,1
+aaaac1dc:	01f80e63          	beq	x16,x31,aaaac1f8 <main+0x11c>
+aaaac1e0:	fbe80ce3          	beq	x16,x30,aaaac198 <main+0xbc>
+aaaac1e4:	fa080ce3          	beqz	x16,aaaac19c <main+0xc0>
+aaaac1e8:	00787793          	andi	x15,x16,7
+aaaac1ec:	0017b793          	seqz	x15,x15
+aaaac1f0:	00f30333          	add	x6,x6,x15
+aaaac1f4:	fa9ff06f          	j	aaaac19c <main+0xc0>
+aaaac1f8:	00402013          	slti	x0,x0,4
+aaaac1fc:	71010793          	addi	x15,x2,1808
+aaaac200:	00001737          	lui	x14,0x1
+aaaac204:	00e787b3          	add	x15,x15,x14
+aaaac208:	c6078ba3          	sb	x0,-905(x15)
+aaaac20c:	00202013          	slti	x0,x0,2
+aaaac210:	38870513          	addi	x10,x14,904 # 1388 <_start-0xaaaa8c78>
+aaaac214:	000022b7          	lui	x5,0x2
+aaaac218:	00510133          	add	x2,x2,x5
+aaaac21c:	71c12083          	lw	x1,1820(x2)
+aaaac220:	71812403          	lw	x8,1816(x2)
+aaaac224:	72010113          	addi	x2,x2,1824
+aaaac228:	00008067          	ret
+
+aaaac22c <_text_vma_end>:
+	...
+
+Disassembly of section .data:
+
+aaaad000 <_data_vma_start>:
+aaaad000:	f000                	.insn	2, 0xf000
+aaaad002:	aaaa                	.insn	2, 0xaaaa
+aaaad004:	20736177          	.insn	4, 0x20736177
+aaaad008:	6f6e                	.insn	2, 0x6f6e
+aaaad00a:	2074                	.insn	2, 0x2074
+aaaad00c:	6d206f73          	.insn	4, 0x6d206f73
+aaaad010:	7369                	.insn	2, 0x7369
+aaaad012:	7265                	.insn	2, 0x7265
+aaaad014:	6261                	.insn	2, 0x6261
+aaaad016:	656c                	.insn	2, 0x656c
+aaaad018:	6120                	.insn	2, 0x6120
+aaaad01a:	20492073          	.insn	4, 0x20492073
+aaaad01e:	6d61                	.insn	2, 0x6d61
+aaaad020:	6e20                	.insn	2, 0x6e20
+aaaad022:	e22e776f          	jal	x14,aaa94644 <_start-0x159bc>
+aaaad026:	9d80                	.insn	2, 0x9d80
+aaaad028:	e220                	.insn	2, 0xe220
+aaaad02a:	9c80                	.insn	2, 0x9c80
+aaaad02c:	6e41                	.insn	2, 0x6e41
+aaaad02e:	2064                	.insn	2, 0x2064
+aaaad030:	6f64                	.insn	2, 0x6f64
+aaaad032:	7920                	.insn	2, 0x7920
+aaaad034:	6120756f          	jal	x10,aaab4646 <__global_pointer$+0x5646>
+aaaad038:	736c                	.insn	2, 0x736c
+aaaad03a:	6562206f          	j	aaacf690 <__global_pointer$+0x20690>
+aaaad03e:	696c                	.insn	2, 0x696c
+aaaad040:	7665                	.insn	2, 0x7665
+aaaad042:	2065                	.insn	2, 0x2065
+aaaad044:	6874                	.insn	2, 0x6874
+aaaad046:	7461                	.insn	2, 0x7461
+aaaad048:	4920                	.insn	2, 0x4920
+aaaad04a:	6120                	.insn	2, 0x6120
+aaaad04c:	206d                	.insn	2, 0x206d
+aaaad04e:	76206f73          	.insn	4, 0x76206f73
+aaaad052:	7265                	.insn	2, 0x7265
+aaaad054:	2c79                	.insn	2, 0x2c79
+aaaad056:	7620                	.insn	2, 0x7620
+aaaad058:	7265                	.insn	2, 0x7265
+aaaad05a:	2079                	.insn	2, 0x2079
+aaaad05c:	6b636977          	.insn	4, 0x6b636977
+aaaad060:	6465                	.insn	2, 0x6465
+aaaad062:	6f44203f 756f7920 	.insn	8, 0x756f79206f44203f
+aaaad06a:	6120                	.insn	2, 0x6120
+aaaad06c:	736c                	.insn	2, 0x736c
+aaaad06e:	6f6a206f          	j	aab4f764 <__global_pointer$+0xa0764>
+aaaad072:	6e69                	.insn	2, 0x6e69
+aaaad074:	7720                	.insn	2, 0x7720
+aaaad076:	7469                	.insn	2, 0x7469
+aaaad078:	2068                	.insn	2, 0x2068
+aaaad07a:	796d                	.insn	2, 0x796d
+aaaad07c:	6520                	.insn	2, 0x6520
+aaaad07e:	656e                	.insn	2, 0x656e
+aaaad080:	696d                	.insn	2, 0x696d
+aaaad082:	7365                	.insn	2, 0x7365
+aaaad084:	7420                	.insn	2, 0x7420
+aaaad086:	7263206f          	j	aaadf7ac <__global_pointer$+0x307ac>
+aaaad08a:	7375                	.insn	2, 0x7375
+aaaad08c:	2068                	.insn	2, 0x2068
+aaaad08e:	656d                	.insn	2, 0x656d
+aaaad090:	202c                	.insn	2, 0x202c
+aaaad092:	6f74                	.insn	2, 0x6f74
+aaaad094:	6320                	.insn	2, 0x6320
+aaaad096:	65646e6f          	jal	x28,aaaf36ec <__global_pointer$+0x446ec>
+aaaad09a:	6e6d                	.insn	2, 0x6e6d
+aaaad09c:	6d20                	.insn	2, 0x6d20
+aaaad09e:	2065                	.insn	2, 0x2065
+aaaad0a0:	7361                	.insn	2, 0x7361
+aaaad0a2:	6120                	.insn	2, 0x6120
+aaaad0a4:	6d20                	.insn	2, 0x6d20
+aaaad0a6:	7275                	.insn	2, 0x7275
+aaaad0a8:	6564                	.insn	2, 0x6564
+aaaad0aa:	6572                	.insn	2, 0x6572
+aaaad0ac:	3f72                	.insn	2, 0x3f72
+aaaad0ae:	80e2                	.insn	2, 0x80e2
+aaaad0b0:	209d                	.insn	2, 0x209d
+aaaad0b2:	6548                	.insn	2, 0x6548
+aaaad0b4:	2072                	.insn	2, 0x2072
+aaaad0b6:	6f76                	.insn	2, 0x6f76
+aaaad0b8:	6369                	.insn	2, 0x6369
+aaaad0ba:	2065                	.insn	2, 0x2065
+aaaad0bc:	20736177          	.insn	4, 0x20736177
+aaaad0c0:	66667573          	.insn	4, 0x66667573
+aaaad0c4:	7461636f          	jal	x6,aaac380a <__global_pointer$+0x1480a>
+aaaad0c8:	6465                	.insn	2, 0x6465
+aaaad0ca:	7720                	.insn	2, 0x7720
+aaaad0cc:	7469                	.insn	2, 0x7469
+aaaad0ce:	2068                	.insn	2, 0x2068
+aaaad0d0:	73626f73          	.insn	4, 0x73626f73
+aaaad0d4:	202e                	.insn	2, 0x202e
+aaaad0d6:	80e2                	.insn	2, 0x80e2
+aaaad0d8:	529c                	.insn	2, 0x529c
+aaaad0da:	7369                	.insn	2, 0x7369
+aaaad0dc:	2c65                	.insn	2, 0x2c65
+aaaad0de:	6d20                	.insn	2, 0x6d20
+aaaad0e0:	2079                	.insn	2, 0x2079
+aaaad0e2:	6f70                	.insn	2, 0x6f70
+aaaad0e4:	6720726f          	jal	x4,aaab4756 <__global_pointer$+0x5756>
+aaaad0e8:	7269                	.insn	2, 0x7269
+aaaad0ea:	2c6c                	.insn	2, 0x2c6c
+aaaad0ec:	80e2                	.insn	2, 0x80e2
+aaaad0ee:	209d                	.insn	2, 0x209d
+aaaad0f0:	64696173          	.insn	4, 0x64696173
+aaaad0f4:	4520                	.insn	2, 0x4520
+aaaad0f6:	696c                	.insn	2, 0x696c
+aaaad0f8:	617a                	.insn	2, 0x617a
+aaaad0fa:	6562                	.insn	2, 0x6562
+aaaad0fc:	6874                	.insn	2, 0x6874
+aaaad0fe:	80e2203b          	.insn	4, 0x80e2203b
+aaaad102:	779c                	.insn	2, 0x779c
+aaaad104:	7968                	.insn	2, 0x7968
+aaaad106:	6420                	.insn	2, 0x6420
+aaaad108:	6f79206f          	j	aab3fffe <__global_pointer$+0x90ffe>
+aaaad10c:	2075                	.insn	2, 0x2075
+aaaad10e:	65656e6b          	.insn	4, 0x65656e6b
+aaaad112:	2c6c                	.insn	2, 0x2c6c
+aaaad114:	6920                	.insn	2, 0x6920
+aaaad116:	2066                	.insn	2, 0x2066
+aaaad118:	6f79                	.insn	2, 0x6f79
+aaaad11a:	2075                	.insn	2, 0x2075
+aaaad11c:	7261                	.insn	2, 0x7261
+aaaad11e:	2065                	.insn	2, 0x2065
+aaaad120:	6e69                	.insn	2, 0x6e69
+aaaad122:	6f6e                	.insn	2, 0x6f6e
+aaaad124:	746e6563          	bltu	x28,x6,aaaad86e <_data_vma_start+0x86e>
+aaaad128:	2049203f 6e206d61 	.insn	8, 0x6e206d612049203f
+aaaad130:	6f20746f          	jal	x8,aaab4822 <__global_pointer$+0x5822>
+aaaad134:	656e                	.insn	2, 0x656e
+aaaad136:	6f20                	.insn	2, 0x6f20
+aaaad138:	2066                	.insn	2, 0x2066
+aaaad13a:	6f79                	.insn	2, 0x6f79
+aaaad13c:	7275                	.insn	2, 0x7275
+aaaad13e:	6520                	.insn	2, 0x6520
+aaaad140:	656e                	.insn	2, 0x656e
+aaaad142:	696d                	.insn	2, 0x696d
+aaaad144:	7365                	.insn	2, 0x7365
+aaaad146:	202c                	.insn	2, 0x202c
+aaaad148:	2049                	.insn	2, 0x2049
+aaaad14a:	6562                	.insn	2, 0x6562
+aaaad14c:	696c                	.insn	2, 0x696c
+aaaad14e:	7665                	.insn	2, 0x7665
+aaaad150:	6465                	.insn	2, 0x6465
+aaaad152:	7920                	.insn	2, 0x7920
+aaaad154:	6720756f          	jal	x10,aaab47c6 <__global_pointer$+0x57c6>
+aaaad158:	6975                	.insn	2, 0x6975
+aaaad15a:	746c                	.insn	2, 0x746c
+aaaad15c:	656c                	.insn	2, 0x656c
+aaaad15e:	202c7373          	.insn	4, 0x202c7373
+aaaad162:	6f6e                	.insn	2, 0x6f6e
+aaaad164:	7774                	.insn	2, 0x7774
+aaaad166:	7469                	.insn	2, 0x7469
+aaaad168:	7368                	.insn	2, 0x7368
+aaaad16a:	6174                	.insn	2, 0x6174
+aaaad16c:	646e                	.insn	2, 0x646e
+aaaad16e:	6e69                	.insn	2, 0x6e69
+aaaad170:	76652067          	.insn	4, 0x76652067
+aaaad174:	7265                	.insn	2, 0x7265
+aaaad176:	2079                	.insn	2, 0x2079
+aaaad178:	7665                	.insn	2, 0x7665
+aaaad17a:	6469                	.insn	2, 0x6469
+aaaad17c:	6e65                	.insn	2, 0x6e65
+aaaad17e:	202c6563          	bltu	x24,x2,aaaad388 <_data_vma_start+0x388>
+aaaad182:	6e75                	.insn	2, 0x6e75
+aaaad184:	6974                	.insn	2, 0x6974
+aaaad186:	206c                	.insn	2, 0x206c
+aaaad188:	2049                	.insn	2, 0x2049
+aaaad18a:	6568                	.insn	2, 0x6568
+aaaad18c:	7261                	.insn	2, 0x7261
+aaaad18e:	2064                	.insn	2, 0x2064
+aaaad190:	6874                	.insn	2, 0x6874
+aaaad192:	7461                	.insn	2, 0x7461
+aaaad194:	7920                	.insn	2, 0x7920
+aaaad196:	6820756f          	jal	x10,aaab4818 <__global_pointer$+0x5818>
+aaaad19a:	6461                	.insn	2, 0x6461
+aaaad19c:	7920                	.insn	2, 0x7920
+aaaad19e:	7372756f          	jal	x10,aaad50d4 <__global_pointer$+0x260d4>
+aaaad1a2:	6c65                	.insn	2, 0x6c65
+aaaad1a4:	2066                	.insn	2, 0x2066
+aaaad1a6:	6564                	.insn	2, 0x6564
+aaaad1a8:	72616c63          	bltu	x2,x6,aaaad8e0 <_data_vma_start+0x8e0>
+aaaad1ac:	6465                	.insn	2, 0x6465
+aaaad1ae:	7920                	.insn	2, 0x7920
+aaaad1b0:	2072756f          	jal	x10,aaad4bb6 <__global_pointer$+0x25bb6>
+aaaad1b4:	6c697567          	.insn	4, 0x6c697567
+aaaad1b8:	2e74                	.insn	2, 0x2e74
+aaaad1ba:	5420                	.insn	2, 0x5420
+aaaad1bc:	6168                	.insn	2, 0x6168
+aaaad1be:	2074                	.insn	2, 0x2074
+aaaad1c0:	6572                	.insn	2, 0x6572
+aaaad1c2:	6f70                	.insn	2, 0x6f70
+aaaad1c4:	7472                	.insn	2, 0x7472
+aaaad1c6:	202c                	.insn	2, 0x202c
+aaaad1c8:	6f79                	.insn	2, 0x6f79
+aaaad1ca:	2075                	.insn	2, 0x2075
+aaaad1cc:	2c796173          	.insn	4, 0x2c796173
+aaaad1d0:	6920                	.insn	2, 0x6920
+aaaad1d2:	61662073          	.insn	4, 0x61662073
+aaaad1d6:	736c                	.insn	2, 0x736c
+aaaad1d8:	3b65                	.insn	2, 0x3b65
+aaaad1da:	6120                	.insn	2, 0x6120
+aaaad1dc:	646e                	.insn	2, 0x646e
+aaaad1de:	6220                	.insn	2, 0x6220
+aaaad1e0:	2065                	.insn	2, 0x2065
+aaaad1e2:	7361                	.insn	2, 0x7361
+aaaad1e4:	65727573          	.insn	4, 0x65727573
+aaaad1e8:	2c64                	.insn	2, 0x2c64
+aaaad1ea:	6420                	.insn	2, 0x6420
+aaaad1ec:	6165                	.insn	2, 0x6165
+aaaad1ee:	2072                	.insn	2, 0x2072
+aaaad1f0:	754a                	.insn	2, 0x754a
+aaaad1f2:	6e697473          	.insn	4, 0x6e697473
+aaaad1f6:	2c65                	.insn	2, 0x2c65
+aaaad1f8:	7420                	.insn	2, 0x7420
+aaaad1fa:	6168                	.insn	2, 0x6168
+aaaad1fc:	2074                	.insn	2, 0x2074
+aaaad1fe:	6f6e                	.insn	2, 0x6f6e
+aaaad200:	6874                	.insn	2, 0x6874
+aaaad202:	6e69                	.insn	2, 0x6e69
+aaaad204:	61632067          	.insn	4, 0x61632067
+aaaad208:	206e                	.insn	2, 0x206e
+aaaad20a:	6b616873          	.insn	4, 0x6b616873
+aaaad20e:	2065                	.insn	2, 0x2065
+aaaad210:	796d                	.insn	2, 0x796d
+aaaad212:	6320                	.insn	2, 0x6320
+aaaad214:	69666e6f          	jal	x28,aab138aa <__global_pointer$+0x648aa>
+aaaad218:	6564                	.insn	2, 0x6564
+aaaad21a:	636e                	.insn	2, 0x636e
+aaaad21c:	2065                	.insn	2, 0x2065
+aaaad21e:	6e69                	.insn	2, 0x6e69
+aaaad220:	7920                	.insn	2, 0x7920
+aaaad222:	6620756f          	jal	x10,aaab4884 <__global_pointer$+0x5884>
+aaaad226:	6120726f          	jal	x4,aaab4838 <__global_pointer$+0x5838>
+aaaad22a:	6d20                	.insn	2, 0x6d20
+aaaad22c:	6e656d6f          	jal	x26,aab03912 <__global_pointer$+0x54912>
+aaaad230:	2c74                	.insn	2, 0x2c74
+aaaad232:	6220                	.insn	2, 0x6220
+aaaad234:	7475                	.insn	2, 0x7475
+aaaad236:	7920                	.insn	2, 0x7920
+aaaad238:	2072756f          	jal	x10,aaad4c3e <__global_pointer$+0x25c3e>
+aaaad23c:	206e776f          	jal	x14,aab94442 <__global_pointer$+0xe5442>
+aaaad240:	666e6f63          	bltu	x28,x6,aaaad8be <_data_vma_start+0x8be>
+aaaad244:	7365                	.insn	2, 0x7365
+aaaad246:	6e6f6973          	.insn	4, 0x6e6f6973
+aaaad24a:	e22e                	.insn	2, 0xe22e
+aaaad24c:	9d80                	.insn	2, 0x9d80
+aaaad24e:	e220                	.insn	2, 0xe220
+aaaad250:	9c80                	.insn	2, 0x9c80
+aaaad252:	2049                	.insn	2, 0x2049
+aaaad254:	6964                	.insn	2, 0x6964
+aaaad256:	2064                	.insn	2, 0x2064
+aaaad258:	666e6f63          	bltu	x28,x6,aaaad8d6 <_data_vma_start+0x8d6>
+aaaad25c:	7365                	.insn	2, 0x7365
+aaaad25e:	62202c73          	.insn	4, 0x62202c73
+aaaad262:	7475                	.insn	2, 0x7475
+aaaad264:	4920                	.insn	2, 0x4920
+aaaad266:	6320                	.insn	2, 0x6320
+aaaad268:	65666e6f          	jal	x28,aab138be <__global_pointer$+0x648be>
+aaaad26c:	64657373          	.insn	4, 0x64657373
+aaaad270:	6120                	.insn	2, 0x6120
+aaaad272:	6c20                	.insn	2, 0x6c20
+aaaad274:	6569                	.insn	2, 0x6569
+aaaad276:	202e                	.insn	2, 0x202e
+aaaad278:	2049                	.insn	2, 0x2049
+aaaad27a:	666e6f63          	bltu	x28,x6,aaaad8f8 <_data_vma_start+0x8f8>
+aaaad27e:	7365                	.insn	2, 0x7365
+aaaad280:	2c646573          	.insn	4, 0x2c646573
+aaaad284:	7420                	.insn	2, 0x7420
+aaaad286:	6168                	.insn	2, 0x6168
+aaaad288:	2074                	.insn	2, 0x2074
+aaaad28a:	2049                	.insn	2, 0x2049
+aaaad28c:	696d                	.insn	2, 0x696d
+aaaad28e:	20746867          	.insn	4, 0x20746867
+aaaad292:	6174626f          	jal	x4,aaaf40a8 <__global_pointer$+0x450a8>
+aaaad296:	6e69                	.insn	2, 0x6e69
+aaaad298:	6120                	.insn	2, 0x6120
+aaaad29a:	7362                	.insn	2, 0x7362
+aaaad29c:	74756c6f          	jal	x24,aab041e2 <__global_pointer$+0x551e2>
+aaaad2a0:	6f69                	.insn	2, 0x6f69
+aaaad2a2:	3b6e                	.insn	2, 0x3b6e
+aaaad2a4:	6220                	.insn	2, 0x6220
+aaaad2a6:	7475                	.insn	2, 0x7475
+aaaad2a8:	6e20                	.insn	2, 0x6e20
+aaaad2aa:	7420776f          	jal	x14,aaab49ec <__global_pointer$+0x59ec>
+aaaad2ae:	6168                	.insn	2, 0x6168
+aaaad2b0:	2074                	.insn	2, 0x2074
+aaaad2b2:	6166                	.insn	2, 0x6166
+aaaad2b4:	736c                	.insn	2, 0x736c
+aaaad2b6:	6865                	.insn	2, 0x6865
+aaaad2b8:	20646f6f          	jal	x30,aaaf34be <__global_pointer$+0x444be>
+aaaad2bc:	696c                	.insn	2, 0x696c
+aaaad2be:	7365                	.insn	2, 0x7365
+aaaad2c0:	6820                	.insn	2, 0x6820
+aaaad2c2:	6165                	.insn	2, 0x6165
+aaaad2c4:	6976                	.insn	2, 0x6976
+aaaad2c6:	7265                	.insn	2, 0x7265
+aaaad2c8:	6120                	.insn	2, 0x6120
+aaaad2ca:	2074                	.insn	2, 0x2074
+aaaad2cc:	796d                	.insn	2, 0x796d
+aaaad2ce:	6820                	.insn	2, 0x6820
+aaaad2d0:	6165                	.insn	2, 0x6165
+aaaad2d2:	7472                	.insn	2, 0x7472
+aaaad2d4:	7420                	.insn	2, 0x7420
+aaaad2d6:	6168                	.insn	2, 0x6168
+aaaad2d8:	206e                	.insn	2, 0x206e
+aaaad2da:	6c61                	.insn	2, 0x6c61
+aaaad2dc:	206c                	.insn	2, 0x206c
+aaaad2de:	796d                	.insn	2, 0x796d
+aaaad2e0:	6f20                	.insn	2, 0x6f20
+aaaad2e2:	6874                	.insn	2, 0x6874
+aaaad2e4:	7265                	.insn	2, 0x7265
+aaaad2e6:	7320                	.insn	2, 0x7320
+aaaad2e8:	6e69                	.insn	2, 0x6e69
+aaaad2ea:	54202e73          	.insn	4, 0x54202e73
+aaaad2ee:	6568                	.insn	2, 0x6568
+aaaad2f0:	4720                	.insn	2, 0x4720
+aaaad2f2:	6f20646f          	jal	x8,aaab39e4 <__global_pointer$+0x49e4>
+aaaad2f6:	2066                	.insn	2, 0x2066
+aaaad2f8:	6568                	.insn	2, 0x6568
+aaaad2fa:	7661                	.insn	2, 0x7661
+aaaad2fc:	6e65                	.insn	2, 0x6e65
+aaaad2fe:	6620                	.insn	2, 0x6620
+aaaad300:	6967726f          	jal	x4,aab24996 <__global_pointer$+0x75996>
+aaaad304:	6576                	.insn	2, 0x6576
+aaaad306:	6d20                	.insn	2, 0x6d20
+aaaad308:	2165                	.insn	2, 0x2165
+aaaad30a:	4520                	.insn	2, 0x4520
+aaaad30c:	6576                	.insn	2, 0x6576
+aaaad30e:	2072                	.insn	2, 0x2072
+aaaad310:	636e6973          	.insn	4, 0x636e6973
+aaaad314:	2065                	.insn	2, 0x2065
+aaaad316:	2049                	.insn	2, 0x2049
+aaaad318:	20736177          	.insn	4, 0x20736177
+aaaad31c:	646e6f63          	bltu	x28,x6,aaaad97a <_data_vma_start+0x97a>
+aaaad320:	6d65                	.insn	2, 0x6d65
+aaaad322:	656e                	.insn	2, 0x656e
+aaaad324:	2c64                	.insn	2, 0x2c64
+aaaad326:	6d20                	.insn	2, 0x6d20
+aaaad328:	2079                	.insn	2, 0x2079
+aaaad32a:	666e6f63          	bltu	x28,x6,aaaad9a8 <_data_vma_start+0x9a8>
+aaaad32e:	7365                	.insn	2, 0x7365
+aaaad330:	20726f73          	.insn	4, 0x20726f73
+aaaad334:	6168                	.insn	2, 0x6168
+aaaad336:	65622073          	.insn	4, 0x65622073
+aaaad33a:	67656973          	.insn	4, 0x67656973
+aaaad33e:	6465                	.insn	2, 0x6465
+aaaad340:	6d20                	.insn	2, 0x6d20
+aaaad342:	3b65                	.insn	2, 0x3b65
+aaaad344:	6820                	.insn	2, 0x6820
+aaaad346:	2065                	.insn	2, 0x2065
+aaaad348:	6874                	.insn	2, 0x6874
+aaaad34a:	6572                	.insn	2, 0x6572
+aaaad34c:	7461                	.insn	2, 0x7461
+aaaad34e:	6e65                	.insn	2, 0x6e65
+aaaad350:	6465                	.insn	2, 0x6465
+aaaad352:	6120                	.insn	2, 0x6120
+aaaad354:	646e                	.insn	2, 0x646e
+aaaad356:	6d20                	.insn	2, 0x6d20
+aaaad358:	6e65                	.insn	2, 0x6e65
+aaaad35a:	6361                	.insn	2, 0x6361
+aaaad35c:	6465                	.insn	2, 0x6465
+aaaad35e:	202c                	.insn	2, 0x202c
+aaaad360:	6e75                	.insn	2, 0x6e75
+aaaad362:	6974                	.insn	2, 0x6974
+aaaad364:	206c                	.insn	2, 0x206c
+aaaad366:	2049                	.insn	2, 0x2049
+aaaad368:	6c61                	.insn	2, 0x6c61
+aaaad36a:	6f6d                	.insn	2, 0x6f6d
+aaaad36c:	62207473          	.insn	4, 0x62207473
+aaaad370:	6765                	.insn	2, 0x6765
+aaaad372:	6e61                	.insn	2, 0x6e61
+aaaad374:	7420                	.insn	2, 0x7420
+aaaad376:	6874206f          	j	aaaf01fc <__global_pointer$+0x411fc>
+aaaad37a:	6e69                	.insn	2, 0x6e69
+aaaad37c:	6874206b          	.insn	4, 0x6874206b
+aaaad380:	7461                	.insn	2, 0x7461
+aaaad382:	4920                	.insn	2, 0x4920
+aaaad384:	7720                	.insn	2, 0x7720
+aaaad386:	7361                	.insn	2, 0x7361
+aaaad388:	7420                	.insn	2, 0x7420
+aaaad38a:	6568                	.insn	2, 0x6568
+aaaad38c:	6d20                	.insn	2, 0x6d20
+aaaad38e:	74736e6f          	jal	x28,aaae42d4 <__global_pointer$+0x352d4>
+aaaad392:	7265                	.insn	2, 0x7265
+aaaad394:	7420                	.insn	2, 0x7420
+aaaad396:	6168                	.insn	2, 0x6168
+aaaad398:	2074                	.insn	2, 0x2074
+aaaad39a:	6568                	.insn	2, 0x6568
+aaaad39c:	7320                	.insn	2, 0x7320
+aaaad39e:	6961                	.insn	2, 0x6961
+aaaad3a0:	2064                	.insn	2, 0x2064
+aaaad3a2:	2049                	.insn	2, 0x2049
+aaaad3a4:	2e736177          	.insn	4, 0x2e736177
+aaaad3a8:	4820                	.insn	2, 0x4820
+aaaad3aa:	2065                	.insn	2, 0x2065
+aaaad3ac:	6874                	.insn	2, 0x6874
+aaaad3ae:	6572                	.insn	2, 0x6572
+aaaad3b0:	7461                	.insn	2, 0x7461
+aaaad3b2:	6e65                	.insn	2, 0x6e65
+aaaad3b4:	6465                	.insn	2, 0x6465
+aaaad3b6:	6520                	.insn	2, 0x6520
+aaaad3b8:	6378                	.insn	2, 0x6378
+aaaad3ba:	756d6d6f          	jal	x26,aab83b10 <__global_pointer$+0xd4b10>
+aaaad3be:	696e                	.insn	2, 0x696e
+aaaad3c0:	69746163          	bltu	x8,x23,aaaada42 <_data_vma_start+0xa42>
+aaaad3c4:	61206e6f          	jal	x28,aaab39d6 <__global_pointer$+0x49d6>
+aaaad3c8:	646e                	.insn	2, 0x646e
+aaaad3ca:	6820                	.insn	2, 0x6820
+aaaad3cc:	6c65                	.insn	2, 0x6c65
+aaaad3ce:	206c                	.insn	2, 0x206c
+aaaad3d0:	6966                	.insn	2, 0x6966
+aaaad3d2:	6572                	.insn	2, 0x6572
+aaaad3d4:	6920                	.insn	2, 0x6920
+aaaad3d6:	206e                	.insn	2, 0x206e
+aaaad3d8:	796d                	.insn	2, 0x796d
+aaaad3da:	6c20                	.insn	2, 0x6c20
+aaaad3dc:	7361                	.insn	2, 0x7361
+aaaad3de:	2074                	.insn	2, 0x2074
+aaaad3e0:	6f6d                	.insn	2, 0x6f6d
+aaaad3e2:	656d                	.insn	2, 0x656d
+aaaad3e4:	746e                	.insn	2, 0x746e
+aaaad3e6:	66692073          	.insn	4, 0x66692073
+aaaad3ea:	4920                	.insn	2, 0x4920
+aaaad3ec:	6320                	.insn	2, 0x6320
+aaaad3ee:	69746e6f          	jal	x28,aaaf4284 <__global_pointer$+0x45284>
+aaaad3f2:	756e                	.insn	2, 0x756e
+aaaad3f4:	6465                	.insn	2, 0x6465
+aaaad3f6:	6f20                	.insn	2, 0x6f20
+aaaad3f8:	6462                	.insn	2, 0x6462
+aaaad3fa:	7275                	.insn	2, 0x7275
+aaaad3fc:	7461                	.insn	2, 0x7461
+aaaad3fe:	2e65                	.insn	2, 0x2e65
+aaaad400:	4420                	.insn	2, 0x4420
+aaaad402:	6165                	.insn	2, 0x6165
+aaaad404:	2072                	.insn	2, 0x2072
+aaaad406:	616c                	.insn	2, 0x616c
+aaaad408:	7964                	.insn	2, 0x7964
+aaaad40a:	202c                	.insn	2, 0x202c
+aaaad40c:	2049                	.insn	2, 0x2049
+aaaad40e:	6168                	.insn	2, 0x6168
+aaaad410:	2064                	.insn	2, 0x2064
+aaaad412:	6f6e                	.insn	2, 0x6f6e
+aaaad414:	656e                	.insn	2, 0x656e
+aaaad416:	7420                	.insn	2, 0x7420
+aaaad418:	7573206f          	j	aaae036e <__global_pointer$+0x3136e>
+aaaad41c:	7070                	.insn	2, 0x7070
+aaaad41e:	2074726f          	jal	x4,aaaf4e24 <__global_pointer$+0x45e24>
+aaaad422:	656d                	.insn	2, 0x656d
+aaaad424:	6c61203b          	.insn	4, 0x6c61203b
+aaaad428:	206c                	.insn	2, 0x206c
+aaaad42a:	6f6c                	.insn	2, 0x6f6c
+aaaad42c:	64656b6f          	jal	x22,aab03a72 <__global_pointer$+0x54a72>
+aaaad430:	6f20                	.insn	2, 0x6f20
+aaaad432:	206e                	.insn	2, 0x206e
+aaaad434:	656d                	.insn	2, 0x656d
+aaaad436:	6120                	.insn	2, 0x6120
+aaaad438:	20612073          	.insn	4, 0x20612073
+aaaad43c:	74657277          	.insn	4, 0x74657277
+aaaad440:	64206863          	bltu	x0,x2,aaaada90 <_data_vma_start+0xa90>
+aaaad444:	656d6f6f          	jal	x30,aab83a9a <__global_pointer$+0xd4a9a>
+aaaad448:	2064                	.insn	2, 0x2064
+aaaad44a:	6f74                	.insn	2, 0x6f74
+aaaad44c:	6920                	.insn	2, 0x6920
+aaaad44e:	6d6f6e67          	.insn	4, 0x6d6f6e67
+aaaad452:	6e69                	.insn	2, 0x6e69
+aaaad454:	2079                	.insn	2, 0x2079
+aaaad456:	6e61                	.insn	2, 0x6e61
+aaaad458:	2064                	.insn	2, 0x2064
+aaaad45a:	6570                	.insn	2, 0x6570
+aaaad45c:	6472                	.insn	2, 0x6472
+aaaad45e:	7469                	.insn	2, 0x7469
+aaaad460:	6f69                	.insn	2, 0x6f69
+aaaad462:	2e6e                	.insn	2, 0x2e6e
+aaaad464:	5720                	.insn	2, 0x5720
+aaaad466:	6168                	.insn	2, 0x6168
+aaaad468:	2074                	.insn	2, 0x2074
+aaaad46a:	6c756f63          	bltu	x10,x7,aaaadb48 <_data_vma_start+0xb48>
+aaaad46e:	2064                	.insn	2, 0x2064
+aaaad470:	2049                	.insn	2, 0x2049
+aaaad472:	6f64                	.insn	2, 0x6f64
+aaaad474:	6e49203f 206e6120 	.insn	8, 0x206e61206e49203f
+aaaad47c:	7665                	.insn	2, 0x7665
+aaaad47e:	6c69                	.insn	2, 0x6c69
+aaaad480:	6820                	.insn	2, 0x6820
+aaaad482:	2072756f          	jal	x10,aaad4e88 <__global_pointer$+0x25e88>
+aaaad486:	2049                	.insn	2, 0x2049
+aaaad488:	73627573          	.insn	4, 0x73627573
+aaaad48c:	62697263          	bgeu	x18,x6,aaaadab0 <_data_vma_start+0xab0>
+aaaad490:	6465                	.insn	2, 0x6465
+aaaad492:	7420                	.insn	2, 0x7420
+aaaad494:	2061206f          	j	aaabf69a <__global_pointer$+0x1069a>
+aaaad498:	696c                	.insn	2, 0x696c
+aaaad49a:	3b65                	.insn	2, 0x3b65
+aaaad49c:	6120                	.insn	2, 0x6120
+aaaad49e:	646e                	.insn	2, 0x646e
+aaaad4a0:	6e20                	.insn	2, 0x6e20
+aaaad4a2:	6f20776f          	jal	x14,aaab4b94 <__global_pointer$+0x5b94>
+aaaad4a6:	6c6e                	.insn	2, 0x6c6e
+aaaad4a8:	2079                	.insn	2, 0x2079
+aaaad4aa:	6d61                	.insn	2, 0x6d61
+aaaad4ac:	4920                	.insn	2, 0x4920
+aaaad4ae:	7420                	.insn	2, 0x7420
+aaaad4b0:	7572                	.insn	2, 0x7572
+aaaad4b2:	796c                	.insn	2, 0x796c
+aaaad4b4:	6d20                	.insn	2, 0x6d20
+aaaad4b6:	7369                	.insn	2, 0x7369
+aaaad4b8:	7265                	.insn	2, 0x7265
+aaaad4ba:	6261                	.insn	2, 0x6261
+aaaad4bc:	656c                	.insn	2, 0x656c
+aaaad4be:	e22e                	.insn	2, 0xe22e
+aaaad4c0:	9d80                	.insn	2, 0x9d80
+aaaad4c2:	5320                	.insn	2, 0x5320
+aaaad4c4:	6568                	.insn	2, 0x6568
+aaaad4c6:	7020                	.insn	2, 0x7020
+aaaad4c8:	7561                	.insn	2, 0x7561
+aaaad4ca:	2c646573          	.insn	4, 0x2c646573
+aaaad4ce:	7720                	.insn	2, 0x7720
+aaaad4d0:	6565                	.insn	2, 0x6565
+aaaad4d2:	6970                	.insn	2, 0x6970
+aaaad4d4:	676e                	.insn	2, 0x676e
+aaaad4d6:	202c                	.insn	2, 0x202c
+aaaad4d8:	6e61                	.insn	2, 0x6e61
+aaaad4da:	2064                	.insn	2, 0x2064
+aaaad4dc:	6874                	.insn	2, 0x6874
+aaaad4de:	6e65                	.insn	2, 0x6e65
+aaaad4e0:	6320                	.insn	2, 0x6320
+aaaad4e2:	69746e6f          	jal	x28,aaaf4378 <__global_pointer$+0x45378>
+aaaad4e6:	756e                	.insn	2, 0x756e
+aaaad4e8:	6465                	.insn	2, 0x6465
+aaaad4ea:	202c                	.insn	2, 0x202c
+aaaad4ec:	80e2                	.insn	2, 0x80e2
+aaaad4ee:	499c                	.insn	2, 0x499c
+aaaad4f0:	7420                	.insn	2, 0x7420
+aaaad4f2:	6f68                	.insn	2, 0x6f68
+aaaad4f4:	6775                	.insn	2, 0x6775
+aaaad4f6:	7468                	.insn	2, 0x7468
+aaaad4f8:	7720                	.insn	2, 0x7720
+aaaad4fa:	7469                	.insn	2, 0x7469
+aaaad4fc:	2068                	.insn	2, 0x2068
+aaaad4fe:	6f68                	.insn	2, 0x6f68
+aaaad500:	7272                	.insn	2, 0x7272
+aaaad502:	202c726f          	jal	x4,aab74704 <__global_pointer$+0xc5704>
+aaaad506:	796d                	.insn	2, 0x796d
+aaaad508:	7320                	.insn	2, 0x7320
+aaaad50a:	74656577          	.insn	4, 0x74656577
+aaaad50e:	6c20                	.insn	2, 0x6c20
+aaaad510:	6461                	.insn	2, 0x6461
+aaaad512:	2c79                	.insn	2, 0x2c79
+aaaad514:	7420                	.insn	2, 0x7420
+aaaad516:	6168                	.insn	2, 0x6168
+aaaad518:	2074                	.insn	2, 0x2074
+aaaad51a:	6f79                	.insn	2, 0x6f79
+aaaad51c:	2075                	.insn	2, 0x2075
+aaaad51e:	756f6873          	.insn	4, 0x756f6873
+aaaad522:	646c                	.insn	2, 0x646c
+aaaad524:	6220                	.insn	2, 0x6220
+aaaad526:	6c65                	.insn	2, 0x6c65
+aaaad528:	6569                	.insn	2, 0x6569
+aaaad52a:	6576                	.insn	2, 0x6576
+aaaad52c:	7920                	.insn	2, 0x7920
+aaaad52e:	2072756f          	jal	x10,aaad4f34 <__global_pointer$+0x25f34>
+aaaad532:	754a                	.insn	2, 0x754a
+aaaad534:	6e697473          	.insn	4, 0x6e697473
+aaaad538:	2c65                	.insn	2, 0x2c65
+aaaad53a:	7720                	.insn	2, 0x7720
+aaaad53c:	6f68                	.insn	2, 0x6f68
+aaaad53e:	206d                	.insn	2, 0x206d
+aaaad540:	6f79                	.insn	2, 0x6f79
+aaaad542:	7275                	.insn	2, 0x7275
+aaaad544:	6220                	.insn	2, 0x6220
+aaaad546:	656c                	.insn	2, 0x656c
+aaaad548:	64657373          	.insn	4, 0x64657373
+aaaad54c:	6120                	.insn	2, 0x6120
+aaaad54e:	6e75                	.insn	2, 0x6e75
+aaaad550:	2074                	.insn	2, 0x2074
+aaaad552:	6168                	.insn	2, 0x6168
+aaaad554:	2064                	.insn	2, 0x2064
+aaaad556:	68206f73          	.insn	4, 0x68206f73
+aaaad55a:	6769                	.insn	2, 0x6769
+aaaad55c:	6c68                	.insn	2, 0x6c68
+aaaad55e:	2079                	.insn	2, 0x2079
+aaaad560:	6f68                	.insn	2, 0x6f68
+aaaad562:	6f6e                	.insn	2, 0x6f6e
+aaaad564:	7275                	.insn	2, 0x7275
+aaaad566:	6465                	.insn	2, 0x6465
+aaaad568:	202c                	.insn	2, 0x202c
+aaaad56a:	6e61                	.insn	2, 0x6e61
+aaaad56c:	2064                	.insn	2, 0x2064
+aaaad56e:	6d6f6877          	.insn	4, 0x6d6f6877
+aaaad572:	7920                	.insn	2, 0x7920
+aaaad574:	6c20756f          	jal	x10,aaab4c36 <__global_pointer$+0x5c36>
+aaaad578:	6465766f          	jal	x12,aab04bbe <__global_pointer$+0x55bbe>
+aaaad57c:	202c                	.insn	2, 0x202c
+aaaad57e:	20736177          	.insn	4, 0x20736177
+aaaad582:	2061                	.insn	2, 0x2061
+aaaad584:	61657263          	bgeu	x10,x22,aaaadb88 <_data_vma_start+0xb88>
+aaaad588:	7574                	.insn	2, 0x7574
+aaaad58a:	6572                	.insn	2, 0x6572
+aaaad58c:	6320                	.insn	2, 0x6320
+aaaad58e:	7061                	.insn	2, 0x7061
+aaaad590:	6261                	.insn	2, 0x6261
+aaaad592:	656c                	.insn	2, 0x656c
+aaaad594:	6f20                	.insn	2, 0x6f20
+aaaad596:	2066                	.insn	2, 0x2066
+aaaad598:	2061                	.insn	2, 0x2061
+aaaad59a:	6d697263          	bgeu	x18,x22,aaaadc5e <_data_vma_start+0xc5e>
+aaaad59e:	2065                	.insn	2, 0x2065
+aaaad5a0:	63696877          	.insn	4, 0x63696877
+aaaad5a4:	2068                	.insn	2, 0x2068
+aaaad5a6:	6f6e                	.insn	2, 0x6f6e
+aaaad5a8:	656e                	.insn	2, 0x656e
+aaaad5aa:	6220                	.insn	2, 0x6220
+aaaad5ac:	7475                	.insn	2, 0x7475
+aaaad5ae:	7420                	.insn	2, 0x7420
+aaaad5b0:	6568                	.insn	2, 0x6568
+aaaad5b2:	6420                	.insn	2, 0x6420
+aaaad5b4:	7665                	.insn	2, 0x7665
+aaaad5b6:	6c69                	.insn	2, 0x6c69
+aaaad5b8:	6820                	.insn	2, 0x6820
+aaaad5ba:	6d69                	.insn	2, 0x6d69
+aaaad5bc:	666c6573          	.insn	4, 0x666c6573
+aaaad5c0:	6320                	.insn	2, 0x6320
+aaaad5c2:	646c756f          	jal	x10,aab74c08 <__global_pointer$+0xc5c08>
+aaaad5c6:	6820                	.insn	2, 0x6820
+aaaad5c8:	7661                	.insn	2, 0x7661
+aaaad5ca:	2065                	.insn	2, 0x2065
+aaaad5cc:	6570                	.insn	2, 0x6570
+aaaad5ce:	7072                	.insn	2, 0x7072
+aaaad5d0:	7465                	.insn	2, 0x7465
+aaaad5d2:	6172                	.insn	2, 0x6172
+aaaad5d4:	6574                	.insn	2, 0x6574
+aaaad5d6:	2e64                	.insn	2, 0x2e64
+aaaad5d8:	4420                	.insn	2, 0x4420
+aaaad5da:	6165                	.insn	2, 0x6165
+aaaad5dc:	2072                	.insn	2, 0x2072
+aaaad5de:	6c6c6957          	.insn	4, 0x6c6c6957
+aaaad5e2:	6169                	.insn	2, 0x6169
+aaaad5e4:	216d                	.insn	2, 0x216d
+aaaad5e6:	6420                	.insn	2, 0x6420
+aaaad5e8:	6165                	.insn	2, 0x6165
+aaaad5ea:	6572                	.insn	2, 0x6572
+aaaad5ec:	62207473          	.insn	4, 0x62207473
+aaaad5f0:	656c                	.insn	2, 0x656c
+aaaad5f2:	64657373          	.insn	4, 0x64657373
+aaaad5f6:	6320                	.insn	2, 0x6320
+aaaad5f8:	6968                	.insn	2, 0x6968
+aaaad5fa:	646c                	.insn	2, 0x646c
+aaaad5fc:	2021                	.insn	2, 0x2021
+aaaad5fe:	2049                	.insn	2, 0x2049
+aaaad600:	6e6f6f73          	.insn	4, 0x6e6f6f73
+aaaad604:	7320                	.insn	2, 0x7320
+aaaad606:	6168                	.insn	2, 0x6168
+aaaad608:	6c6c                	.insn	2, 0x6c6c
+aaaad60a:	7320                	.insn	2, 0x7320
+aaaad60c:	6565                	.insn	2, 0x6565
+aaaad60e:	7920                	.insn	2, 0x7920
+aaaad610:	6120756f          	jal	x10,aaab4c22 <__global_pointer$+0x5c22>
+aaaad614:	6e696167          	.insn	4, 0x6e696167
+aaaad618:	6920                	.insn	2, 0x6920
+aaaad61a:	206e                	.insn	2, 0x206e
+aaaad61c:	6568                	.insn	2, 0x6568
+aaaad61e:	7661                	.insn	2, 0x7661
+aaaad620:	6e65                	.insn	2, 0x6e65
+aaaad622:	202c                	.insn	2, 0x202c
+aaaad624:	72656877          	.insn	4, 0x72656877
+aaaad628:	2065                	.insn	2, 0x2065
+aaaad62a:	73206577          	.insn	4, 0x73206577
+aaaad62e:	6168                	.insn	2, 0x6168
+aaaad630:	6c6c                	.insn	2, 0x6c6c
+aaaad632:	6120                	.insn	2, 0x6120
+aaaad634:	6c6c                	.insn	2, 0x6c6c
+aaaad636:	6220                	.insn	2, 0x6220
+aaaad638:	2065                	.insn	2, 0x2065
+aaaad63a:	6168                	.insn	2, 0x6168
+aaaad63c:	7070                	.insn	2, 0x7070
+aaaad63e:	3b79                	.insn	2, 0x3b79
+aaaad640:	6120                	.insn	2, 0x6120
+aaaad642:	646e                	.insn	2, 0x646e
+aaaad644:	7420                	.insn	2, 0x7420
+aaaad646:	6168                	.insn	2, 0x6168
+aaaad648:	2074                	.insn	2, 0x2074
+aaaad64a:	736e6f63          	bltu	x28,x22,aaaadd88 <_data_vma_start+0xd88>
+aaaad64e:	73656c6f          	jal	x24,aab03d84 <__global_pointer$+0x54d84>
+aaaad652:	6d20                	.insn	2, 0x6d20
+aaaad654:	2c65                	.insn	2, 0x2c65
+aaaad656:	6720                	.insn	2, 0x6720
+aaaad658:	676e696f          	jal	x18,aab93cce <__global_pointer$+0xe4cce>
+aaaad65c:	6120                	.insn	2, 0x6120
+aaaad65e:	20492073          	.insn	4, 0x20492073
+aaaad662:	6d61                	.insn	2, 0x6d61
+aaaad664:	7420                	.insn	2, 0x7420
+aaaad666:	7573206f          	j	aaae05bc <__global_pointer$+0x315bc>
+aaaad66a:	6666                	.insn	2, 0x6666
+aaaad66c:	7265                	.insn	2, 0x7265
+aaaad66e:	6920                	.insn	2, 0x6920
+aaaad670:	6d6f6e67          	.insn	4, 0x6d6f6e67
+aaaad674:	6e69                	.insn	2, 0x6e69
+aaaad676:	2079                	.insn	2, 0x2079
+aaaad678:	6e61                	.insn	2, 0x6e61
+aaaad67a:	2064                	.insn	2, 0x2064
+aaaad67c:	6564                	.insn	2, 0x6564
+aaaad67e:	7461                	.insn	2, 0x7461
+aaaad680:	2e68                	.insn	2, 0x2e68
+aaaad682:	80e2                	.insn	2, 0x80e2
+aaaad684:	209d                	.insn	2, 0x209d
+aaaad686:	80e2                	.insn	2, 0x80e2
+aaaad688:	4f9c                	.insn	2, 0x4f9c
+aaaad68a:	2c68                	.insn	2, 0x2c68
+aaaad68c:	4a20                	.insn	2, 0x4a20
+aaaad68e:	7375                	.insn	2, 0x7375
+aaaad690:	6974                	.insn	2, 0x6974
+aaaad692:	656e                	.insn	2, 0x656e
+aaaad694:	2021                	.insn	2, 0x2021
+aaaad696:	6f46                	.insn	2, 0x6f46
+aaaad698:	6772                	.insn	2, 0x6772
+aaaad69a:	7669                	.insn	2, 0x7669
+aaaad69c:	2065                	.insn	2, 0x2065
+aaaad69e:	656d                	.insn	2, 0x656d
+aaaad6a0:	6620                	.insn	2, 0x6620
+aaaad6a2:	6820726f          	jal	x4,aaab4d24 <__global_pointer$+0x5d24>
+aaaad6a6:	7661                	.insn	2, 0x7661
+aaaad6a8:	6e69                	.insn	2, 0x6e69
+aaaad6aa:	6f662067          	.insn	4, 0x6f662067
+aaaad6ae:	2072                	.insn	2, 0x2072
+aaaad6b0:	20656e6f          	jal	x28,aab038b6 <__global_pointer$+0x548b6>
+aaaad6b4:	6f6d                	.insn	2, 0x6f6d
+aaaad6b6:	656d                	.insn	2, 0x656d
+aaaad6b8:	746e                	.insn	2, 0x746e
+aaaad6ba:	6420                	.insn	2, 0x6420
+aaaad6bc:	7369                	.insn	2, 0x7369
+aaaad6be:	7274                	.insn	2, 0x7274
+aaaad6c0:	7375                	.insn	2, 0x7375
+aaaad6c2:	6574                	.insn	2, 0x6574
+aaaad6c4:	2064                	.insn	2, 0x2064
+aaaad6c6:	6f79                	.insn	2, 0x6f79
+aaaad6c8:	2e75                	.insn	2, 0x2e75
+aaaad6ca:	5720                	.insn	2, 0x5720
+aaaad6cc:	7968                	.insn	2, 0x7968
+aaaad6ce:	6420                	.insn	2, 0x6420
+aaaad6d0:	6469                	.insn	2, 0x6469
+aaaad6d2:	7920                	.insn	2, 0x7920
+aaaad6d4:	6320756f          	jal	x10,aaab4d06 <__global_pointer$+0x5d06>
+aaaad6d8:	65666e6f          	jal	x28,aab13d2e <__global_pointer$+0x64d2e>
+aaaad6dc:	203f7373          	.insn	4, 0x203f7373
+aaaad6e0:	7542                	.insn	2, 0x7542
+aaaad6e2:	2074                	.insn	2, 0x2074
+aaaad6e4:	6f64                	.insn	2, 0x6f64
+aaaad6e6:	6e20                	.insn	2, 0x6e20
+aaaad6e8:	6d20746f          	jal	x8,aaab4dba <__global_pointer$+0x5dba>
+aaaad6ec:	6e72756f          	jal	x10,aaad55d2 <__global_pointer$+0x265d2>
+aaaad6f0:	202c                	.insn	2, 0x202c
+aaaad6f2:	6564                	.insn	2, 0x6564
+aaaad6f4:	7261                	.insn	2, 0x7261
+aaaad6f6:	6720                	.insn	2, 0x6720
+aaaad6f8:	7269                	.insn	2, 0x7269
+aaaad6fa:	2e6c                	.insn	2, 0x2e6c
+aaaad6fc:	4420                	.insn	2, 0x4420
+aaaad6fe:	6f6e206f          	j	aab8fdf4 <__global_pointer$+0xe0df4>
+aaaad702:	2074                	.insn	2, 0x2074
+aaaad704:	6566                	.insn	2, 0x6566
+aaaad706:	7261                	.insn	2, 0x7261
+aaaad708:	202e                	.insn	2, 0x202e
+aaaad70a:	2049                	.insn	2, 0x2049
+aaaad70c:	6c6c6977          	.insn	4, 0x6c6c6977
+aaaad710:	7020                	.insn	2, 0x7020
+aaaad712:	6f72                	.insn	2, 0x6f72
+aaaad714:	69616c63          	bltu	x2,x22,aaaaddac <_data_vma_start+0xdac>
+aaaad718:	2c6d                	.insn	2, 0x2c6d
+aaaad71a:	4920                	.insn	2, 0x4920
+aaaad71c:	7720                	.insn	2, 0x7720
+aaaad71e:	6c69                	.insn	2, 0x6c69
+aaaad720:	206c                	.insn	2, 0x206c
+aaaad722:	7270                	.insn	2, 0x7270
+aaaad724:	2065766f          	jal	x12,aab0492a <__global_pointer$+0x5592a>
+aaaad728:	6f79                	.insn	2, 0x6f79
+aaaad72a:	7275                	.insn	2, 0x7275
+aaaad72c:	6920                	.insn	2, 0x6920
+aaaad72e:	6e6e                	.insn	2, 0x6e6e
+aaaad730:	6e65636f          	jal	x6,aab03e16 <__global_pointer$+0x54e16>
+aaaad734:	202e6563          	bltu	x28,x2,aaaad93e <_data_vma_start+0x93e>
+aaaad738:	2049                	.insn	2, 0x2049
+aaaad73a:	6c6c6977          	.insn	4, 0x6c6c6977
+aaaad73e:	6d20                	.insn	2, 0x6d20
+aaaad740:	6c65                	.insn	2, 0x6c65
+aaaad742:	2074                	.insn	2, 0x2074
+aaaad744:	6874                	.insn	2, 0x6874
+aaaad746:	2065                	.insn	2, 0x2065
+aaaad748:	6e6f7473          	.insn	4, 0x6e6f7473
+aaaad74c:	2079                	.insn	2, 0x2079
+aaaad74e:	6568                	.insn	2, 0x6568
+aaaad750:	7261                	.insn	2, 0x7261
+aaaad752:	7374                	.insn	2, 0x7374
+aaaad754:	6f20                	.insn	2, 0x6f20
+aaaad756:	2066                	.insn	2, 0x2066
+aaaad758:	6f79                	.insn	2, 0x6f79
+aaaad75a:	7275                	.insn	2, 0x7275
+aaaad75c:	6520                	.insn	2, 0x6520
+aaaad75e:	656e                	.insn	2, 0x656e
+aaaad760:	696d                	.insn	2, 0x696d
+aaaad762:	7365                	.insn	2, 0x7365
+aaaad764:	6220                	.insn	2, 0x6220
+aaaad766:	2079                	.insn	2, 0x2079
+aaaad768:	796d                	.insn	2, 0x796d
+aaaad76a:	7420                	.insn	2, 0x7420
+aaaad76c:	6165                	.insn	2, 0x6165
+aaaad76e:	7372                	.insn	2, 0x7372
+aaaad770:	6120                	.insn	2, 0x6120
+aaaad772:	646e                	.insn	2, 0x646e
+aaaad774:	7020                	.insn	2, 0x7020
+aaaad776:	6172                	.insn	2, 0x6172
+aaaad778:	6579                	.insn	2, 0x6579
+aaaad77a:	7372                	.insn	2, 0x7372
+aaaad77c:	202e                	.insn	2, 0x202e
+aaaad77e:	6f59                	.insn	2, 0x6f59
+aaaad780:	2075                	.insn	2, 0x2075
+aaaad782:	6c616873          	.insn	4, 0x6c616873
+aaaad786:	206c                	.insn	2, 0x206c
+aaaad788:	6f6e                	.insn	2, 0x6f6e
+aaaad78a:	2074                	.insn	2, 0x2074
+aaaad78c:	6964                	.insn	2, 0x6964
+aaaad78e:	2165                	.insn	2, 0x2165
+aaaad790:	5920                	.insn	2, 0x5920
+aaaad792:	202c756f          	jal	x10,aab74994 <__global_pointer$+0xc5994>
+aaaad796:	796d                	.insn	2, 0x796d
+aaaad798:	7020                	.insn	2, 0x7020
+aaaad79a:	616c                	.insn	2, 0x616c
+aaaad79c:	6679                	.insn	2, 0x6679
+aaaad79e:	6c65                	.insn	2, 0x6c65
+aaaad7a0:	6f6c                	.insn	2, 0x6f6c
+aaaad7a2:	6d202c77          	.insn	4, 0x6d202c77
+aaaad7a6:	2079                	.insn	2, 0x2079
+aaaad7a8:	706d6f63          	bltu	x26,x6,aaaadec6 <_data_vma_start+0xec6>
+aaaad7ac:	6e61                	.insn	2, 0x6e61
+aaaad7ae:	6f69                	.insn	2, 0x6f69
+aaaad7b0:	2c6e                	.insn	2, 0x2c6e
+aaaad7b2:	6d20                	.insn	2, 0x6d20
+aaaad7b4:	2079                	.insn	2, 0x2079
+aaaad7b6:	74736973          	.insn	4, 0x74736973
+aaaad7ba:	7265                	.insn	2, 0x7265
+aaaad7bc:	202c                	.insn	2, 0x202c
+aaaad7be:	6570                	.insn	2, 0x6570
+aaaad7c0:	6972                	.insn	2, 0x6972
+aaaad7c2:	6f206873          	.insn	4, 0x6f206873
+aaaad7c6:	206e                	.insn	2, 0x206e
+aaaad7c8:	6874                	.insn	2, 0x6874
+aaaad7ca:	2065                	.insn	2, 0x2065
+aaaad7cc:	66616373          	.insn	4, 0x66616373
+aaaad7d0:	6f66                	.insn	2, 0x6f66
+aaaad7d2:	646c                	.insn	2, 0x646c
+aaaad7d4:	2021                	.insn	2, 0x2021
+aaaad7d6:	6f4e                	.insn	2, 0x6f4e
+aaaad7d8:	2021                	.insn	2, 0x2021
+aaaad7da:	6f4e                	.insn	2, 0x6f4e
+aaaad7dc:	2021                	.insn	2, 0x2021
+aaaad7de:	2049                	.insn	2, 0x2049
+aaaad7e0:	656e                	.insn	2, 0x656e
+aaaad7e2:	6576                	.insn	2, 0x6576
+aaaad7e4:	2072                	.insn	2, 0x2072
+aaaad7e6:	6c756f63          	bltu	x10,x7,aaaadec4 <_data_vma_start+0xec4>
+aaaad7ea:	2064                	.insn	2, 0x2064
+aaaad7ec:	76727573          	.insn	4, 0x76727573
+aaaad7f0:	7669                	.insn	2, 0x7669
+aaaad7f2:	2065                	.insn	2, 0x2065
+aaaad7f4:	68206f73          	.insn	4, 0x68206f73
+aaaad7f8:	6972726f          	jal	x4,aaad568e <__global_pointer$+0x2668e>
+aaaad7fc:	6c62                	.insn	2, 0x6c62
+aaaad7fe:	2065                	.insn	2, 0x2065
+aaaad800:	2061                	.insn	2, 0x2061
+aaaad802:	696d                	.insn	2, 0x696d
+aaaad804:	726f6673          	.insn	4, 0x726f6673
+aaaad808:	7574                	.insn	2, 0x7574
+aaaad80a:	656e                	.insn	2, 0x656e
+aaaad80c:	e22e                	.insn	2, 0xe22e
+aaaad80e:	9d80                	.insn	2, 0x9d80
+aaaad810:	4a20                	.insn	2, 0x4a20
+aaaad812:	7375                	.insn	2, 0x7375
+aaaad814:	6974                	.insn	2, 0x6974
+aaaad816:	656e                	.insn	2, 0x656e
+aaaad818:	7320                	.insn	2, 0x7320
+aaaad81a:	6f68                	.insn	2, 0x6f68
+aaaad81c:	68206b6f          	jal	x22,aaab3e9e <__global_pointer$+0x4e9e>
+aaaad820:	7265                	.insn	2, 0x7265
+aaaad822:	6820                	.insn	2, 0x6820
+aaaad824:	6165                	.insn	2, 0x6165
+aaaad826:	2064                	.insn	2, 0x2064
+aaaad828:	6f6d                	.insn	2, 0x6f6d
+aaaad82a:	7275                	.insn	2, 0x7275
+aaaad82c:	666e                	.insn	2, 0x666e
+aaaad82e:	6c75                	.insn	2, 0x6c75
+aaaad830:	796c                	.insn	2, 0x796c
+aaaad832:	202e                	.insn	2, 0x202e
+aaaad834:	80e2                	.insn	2, 0x80e2
+aaaad836:	499c                	.insn	2, 0x499c
+aaaad838:	6420                	.insn	2, 0x6420
+aaaad83a:	6f6e206f          	j	aab8ff30 <__global_pointer$+0xe0f30>
+aaaad83e:	2074                	.insn	2, 0x2074
+aaaad840:	6566                	.insn	2, 0x6566
+aaaad842:	7261                	.insn	2, 0x7261
+aaaad844:	7420                	.insn	2, 0x7420
+aaaad846:	6964206f          	j	aaaefedc <__global_pointer$+0x40edc>
+aaaad84a:	2c65                	.insn	2, 0x2c65
+aaaad84c:	80e2                	.insn	2, 0x80e2
+aaaad84e:	209d                	.insn	2, 0x209d
+aaaad850:	20656873          	.insn	4, 0x20656873
+aaaad854:	64696173          	.insn	4, 0x64696173
+aaaad858:	80e2203b          	.insn	4, 0x80e2203b
+aaaad85c:	749c                	.insn	2, 0x749c
+aaaad85e:	6168                	.insn	2, 0x6168
+aaaad860:	2074                	.insn	2, 0x2074
+aaaad862:	6170                	.insn	2, 0x6170
+aaaad864:	676e                	.insn	2, 0x676e
+aaaad866:	6920                	.insn	2, 0x6920
+aaaad868:	61702073          	.insn	4, 0x61702073
+aaaad86c:	202e7473          	.insn	4, 0x202e7473
+aaaad870:	20646f47          	.insn	4, 0x20646f47
+aaaad874:	6172                	.insn	2, 0x6172
+aaaad876:	7369                	.insn	2, 0x7369
+aaaad878:	7365                	.insn	2, 0x7365
+aaaad87a:	6d20                	.insn	2, 0x6d20
+aaaad87c:	2079                	.insn	2, 0x2079
+aaaad87e:	6b616577          	.insn	4, 0x6b616577
+aaaad882:	656e                	.insn	2, 0x656e
+aaaad884:	61207373          	.insn	4, 0x61207373
+aaaad888:	646e                	.insn	2, 0x646e
+aaaad88a:	6720                	.insn	2, 0x6720
+aaaad88c:	7669                	.insn	2, 0x7669
+aaaad88e:	7365                	.insn	2, 0x7365
+aaaad890:	6d20                	.insn	2, 0x6d20
+aaaad892:	2065                	.insn	2, 0x2065
+aaaad894:	72756f63          	bltu	x10,x7,aaaadfd2 <_data_vma_start+0xfd2>
+aaaad898:	6761                	.insn	2, 0x6761
+aaaad89a:	2065                	.insn	2, 0x2065
+aaaad89c:	6f74                	.insn	2, 0x6f74
+aaaad89e:	6520                	.insn	2, 0x6520
+aaaad8a0:	646e                	.insn	2, 0x646e
+aaaad8a2:	7275                	.insn	2, 0x7275
+aaaad8a4:	2065                	.insn	2, 0x2065
+aaaad8a6:	6874                	.insn	2, 0x6874
+aaaad8a8:	2065                	.insn	2, 0x2065
+aaaad8aa:	73726f77          	.insn	4, 0x73726f77
+aaaad8ae:	2e74                	.insn	2, 0x2e74
+aaaad8b0:	4920                	.insn	2, 0x4920
+aaaad8b2:	6c20                	.insn	2, 0x6c20
+aaaad8b4:	6165                	.insn	2, 0x6165
+aaaad8b6:	6576                	.insn	2, 0x6576
+aaaad8b8:	6120                	.insn	2, 0x6120
+aaaad8ba:	7320                	.insn	2, 0x7320
+aaaad8bc:	6461                	.insn	2, 0x6461
+aaaad8be:	6120                	.insn	2, 0x6120
+aaaad8c0:	646e                	.insn	2, 0x646e
+aaaad8c2:	6220                	.insn	2, 0x6220
+aaaad8c4:	7469                	.insn	2, 0x7469
+aaaad8c6:	6574                	.insn	2, 0x6574
+aaaad8c8:	2072                	.insn	2, 0x2072
+aaaad8ca:	6c726f77          	.insn	4, 0x6c726f77
+aaaad8ce:	3b64                	.insn	2, 0x3b64
+aaaad8d0:	6120                	.insn	2, 0x6120
+aaaad8d2:	646e                	.insn	2, 0x646e
+aaaad8d4:	6920                	.insn	2, 0x6920
+aaaad8d6:	2066                	.insn	2, 0x2066
+aaaad8d8:	6f79                	.insn	2, 0x6f79
+aaaad8da:	2075                	.insn	2, 0x2075
+aaaad8dc:	6572                	.insn	2, 0x6572
+aaaad8de:	656d                	.insn	2, 0x656d
+aaaad8e0:	626d                	.insn	2, 0x626d
+aaaad8e2:	7265                	.insn	2, 0x7265
+aaaad8e4:	6d20                	.insn	2, 0x6d20
+aaaad8e6:	2065                	.insn	2, 0x2065
+aaaad8e8:	6e61                	.insn	2, 0x6e61
+aaaad8ea:	2064                	.insn	2, 0x2064
+aaaad8ec:	6874                	.insn	2, 0x6874
+aaaad8ee:	6e69                	.insn	2, 0x6e69
+aaaad8f0:	666f206b          	.insn	4, 0x666f206b
+aaaad8f4:	6d20                	.insn	2, 0x6d20
+aaaad8f6:	2065                	.insn	2, 0x2065
+aaaad8f8:	7361                	.insn	2, 0x7361
+aaaad8fa:	6f20                	.insn	2, 0x6f20
+aaaad8fc:	2066                	.insn	2, 0x2066
+aaaad8fe:	20656e6f          	jal	x28,aab03b04 <__global_pointer$+0x54b04>
+aaaad902:	6e75                	.insn	2, 0x6e75
+aaaad904:	756a                	.insn	2, 0x756a
+aaaad906:	796c7473          	.insn	4, 0x796c7473
+aaaad90a:	6320                	.insn	2, 0x6320
+aaaad90c:	65646e6f          	jal	x28,aaaf3f62 <__global_pointer$+0x44f62>
+aaaad910:	6e6d                	.insn	2, 0x6e6d
+aaaad912:	6465                	.insn	2, 0x6465
+aaaad914:	202c                	.insn	2, 0x202c
+aaaad916:	2049                	.insn	2, 0x2049
+aaaad918:	6d61                	.insn	2, 0x6d61
+aaaad91a:	7220                	.insn	2, 0x7220
+aaaad91c:	7365                	.insn	2, 0x7365
+aaaad91e:	6769                	.insn	2, 0x6769
+aaaad920:	656e                	.insn	2, 0x656e
+aaaad922:	2064                	.insn	2, 0x2064
+aaaad924:	6f74                	.insn	2, 0x6f74
+aaaad926:	7420                	.insn	2, 0x7420
+aaaad928:	6568                	.insn	2, 0x6568
+aaaad92a:	6620                	.insn	2, 0x6620
+aaaad92c:	7461                	.insn	2, 0x7461
+aaaad92e:	2065                	.insn	2, 0x2065
+aaaad930:	7761                	.insn	2, 0x7761
+aaaad932:	6961                	.insn	2, 0x6961
+aaaad934:	6974                	.insn	2, 0x6974
+aaaad936:	676e                	.insn	2, 0x676e
+aaaad938:	6d20                	.insn	2, 0x6d20
+aaaad93a:	2e65                	.insn	2, 0x2e65
+aaaad93c:	4c20                	.insn	2, 0x4c20
+aaaad93e:	6165                	.insn	2, 0x6165
+aaaad940:	6e72                	.insn	2, 0x6e72
+aaaad942:	6620                	.insn	2, 0x6620
+aaaad944:	6f72                	.insn	2, 0x6f72
+aaaad946:	206d                	.insn	2, 0x206d
+aaaad948:	656d                	.insn	2, 0x656d
+aaaad94a:	202c                	.insn	2, 0x202c
+aaaad94c:	6564                	.insn	2, 0x6564
+aaaad94e:	7261                	.insn	2, 0x7261
+aaaad950:	6c20                	.insn	2, 0x6c20
+aaaad952:	6461                	.insn	2, 0x6461
+aaaad954:	2c79                	.insn	2, 0x2c79
+aaaad956:	7420                	.insn	2, 0x7420
+aaaad958:	7573206f          	j	aaae08ae <__global_pointer$+0x318ae>
+aaaad95c:	6d62                	.insn	2, 0x6d62
+aaaad95e:	7469                	.insn	2, 0x7469
+aaaad960:	6920                	.insn	2, 0x6920
+aaaad962:	206e                	.insn	2, 0x206e
+aaaad964:	6170                	.insn	2, 0x6170
+aaaad966:	6974                	.insn	2, 0x6974
+aaaad968:	6e65                	.insn	2, 0x6e65
+aaaad96a:	74206563          	bltu	x0,x2,aaaae0b4 <_data_vma_start+0x10b4>
+aaaad96e:	6874206f          	j	aaaf07f4 <__global_pointer$+0x417f4>
+aaaad972:	2065                	.insn	2, 0x2065
+aaaad974:	6c6c6977          	.insn	4, 0x6c6c6977
+aaaad978:	6f20                	.insn	2, 0x6f20
+aaaad97a:	2066                	.insn	2, 0x2066
+aaaad97c:	6568                	.insn	2, 0x6568
+aaaad97e:	7661                	.insn	2, 0x7661
+aaaad980:	6e65                	.insn	2, 0x6e65
+aaaad982:	e221                	.insn	2, 0xe221
+aaaad984:	9d80                	.insn	2, 0x9d80
+aaaad986:	4420                	.insn	2, 0x4420
+aaaad988:	7275                	.insn	2, 0x7275
+aaaad98a:	6e69                	.insn	2, 0x6e69
+aaaad98c:	68742067          	.insn	4, 0x68742067
+aaaad990:	7369                	.insn	2, 0x7369
+aaaad992:	6320                	.insn	2, 0x6320
+aaaad994:	65766e6f          	jal	x28,aab147ea <__global_pointer$+0x657ea>
+aaaad998:	7372                	.insn	2, 0x7372
+aaaad99a:	7461                	.insn	2, 0x7461
+aaaad99c:	6f69                	.insn	2, 0x6f69
+aaaad99e:	206e                	.insn	2, 0x206e
+aaaad9a0:	2049                	.insn	2, 0x2049
+aaaad9a2:	6168                	.insn	2, 0x6168
+aaaad9a4:	2064                	.insn	2, 0x2064
+aaaad9a6:	6572                	.insn	2, 0x6572
+aaaad9a8:	6974                	.insn	2, 0x6974
+aaaad9aa:	6572                	.insn	2, 0x6572
+aaaad9ac:	2064                	.insn	2, 0x2064
+aaaad9ae:	6f74                	.insn	2, 0x6f74
+aaaad9b0:	6120                	.insn	2, 0x6120
+aaaad9b2:	6320                	.insn	2, 0x6320
+aaaad9b4:	656e726f          	jal	x4,aab9500a <__global_pointer$+0xe600a>
+aaaad9b8:	2072                	.insn	2, 0x2072
+aaaad9ba:	7420666f          	jal	x12,aaab40fc <__global_pointer$+0x50fc>
+aaaad9be:	6568                	.insn	2, 0x6568
+aaaad9c0:	7020                	.insn	2, 0x7020
+aaaad9c2:	6972                	.insn	2, 0x6972
+aaaad9c4:	206e6f73          	.insn	4, 0x206e6f73
+aaaad9c8:	6f72                	.insn	2, 0x6f72
+aaaad9ca:	202c6d6f          	jal	x26,aab73bcc <__global_pointer$+0xc4bcc>
+aaaad9ce:	72656877          	.insn	4, 0x72656877
+aaaad9d2:	2065                	.insn	2, 0x2065
+aaaad9d4:	2049                	.insn	2, 0x2049
+aaaad9d6:	6c756f63          	bltu	x10,x7,aaaae0b4 <_data_vma_start+0x10b4>
+aaaad9da:	2064                	.insn	2, 0x2064
+aaaad9dc:	636e6f63          	bltu	x28,x22,aaaae01a <_data_vma_start+0x101a>
+aaaad9e0:	6165                	.insn	2, 0x6165
+aaaad9e2:	206c                	.insn	2, 0x206c
+aaaad9e4:	6874                	.insn	2, 0x6874
+aaaad9e6:	2065                	.insn	2, 0x2065
+aaaad9e8:	6f68                	.insn	2, 0x6f68
+aaaad9ea:	7272                	.insn	2, 0x7272
+aaaad9ec:	6469                	.insn	2, 0x6469
+aaaad9ee:	6120                	.insn	2, 0x6120
+aaaad9f0:	676e                	.insn	2, 0x676e
+aaaad9f2:	6975                	.insn	2, 0x6975
+aaaad9f4:	74206873          	.insn	4, 0x74206873
+aaaad9f8:	6168                	.insn	2, 0x6168
+aaaad9fa:	2074                	.insn	2, 0x2074
+aaaad9fc:	6f70                	.insn	2, 0x6f70
+aaaad9fe:	73657373          	.insn	4, 0x73657373
+aaaada02:	20646573          	.insn	4, 0x20646573
+aaaada06:	656d                	.insn	2, 0x656d
+aaaada08:	202e                	.insn	2, 0x202e
+aaaada0a:	6544                	.insn	2, 0x6544
+aaaada0c:	69617073          	.insn	4, 0x69617073
+aaaada10:	2172                	.insn	2, 0x2172
+aaaada12:	5720                	.insn	2, 0x5720
+aaaada14:	6f68                	.insn	2, 0x6f68
+aaaada16:	6420                	.insn	2, 0x6420
+aaaada18:	7261                	.insn	2, 0x7261
+aaaada1a:	6465                	.insn	2, 0x6465
+aaaada1c:	7420                	.insn	2, 0x7420
+aaaada1e:	6c61                	.insn	2, 0x6c61
+aaaada20:	666f206b          	.insn	4, 0x666f206b
+aaaada24:	7420                	.insn	2, 0x7420
+aaaada26:	6168                	.insn	2, 0x6168
+aaaada28:	3f74                	.insn	2, 0x3f74
+aaaada2a:	5420                	.insn	2, 0x5420
+aaaada2c:	6568                	.insn	2, 0x6568
+aaaada2e:	7020                	.insn	2, 0x7020
+aaaada30:	20726f6f          	jal	x30,aaad4436 <__global_pointer$+0x25436>
+aaaada34:	6976                	.insn	2, 0x6976
+aaaada36:	6d697463          	bgeu	x18,x22,aaaae0fe <_data_vma_start+0x10fe>
+aaaada3a:	202c                	.insn	2, 0x202c
+aaaada3c:	206f6877          	.insn	4, 0x206f6877
+aaaada40:	74206e6f          	jal	x28,aaab4182 <__global_pointer$+0x5182>
+aaaada44:	6568                	.insn	2, 0x6568
+aaaada46:	6d20                	.insn	2, 0x6d20
+aaaada48:	6f72726f          	jal	x4,aaad593e <__global_pointer$+0x2693e>
+aaaada4c:	61772077          	.insn	4, 0x61772077
+aaaada50:	6f742073          	.insn	4, 0x6f742073
+aaaada54:	7020                	.insn	2, 0x7020
+aaaada56:	7361                	.insn	2, 0x7361
+aaaada58:	68742073          	.insn	4, 0x68742073
+aaaada5c:	2065                	.insn	2, 0x2065
+aaaada5e:	7761                	.insn	2, 0x7761
+aaaada60:	7566                	.insn	2, 0x7566
+aaaada62:	206c                	.insn	2, 0x206c
+aaaada64:	6f62                	.insn	2, 0x6f62
+aaaada66:	6e75                	.insn	2, 0x6e75
+aaaada68:	6164                	.insn	2, 0x6164
+aaaada6a:	7972                	.insn	2, 0x7972
+aaaada6c:	6220                	.insn	2, 0x6220
+aaaada6e:	7465                	.insn	2, 0x7465
+aaaada70:	6e656577          	.insn	4, 0x6e656577
+aaaada74:	6c20                	.insn	2, 0x6c20
+aaaada76:	6669                	.insn	2, 0x6669
+aaaada78:	2065                	.insn	2, 0x2065
+aaaada7a:	6e61                	.insn	2, 0x6e61
+aaaada7c:	2064                	.insn	2, 0x2064
+aaaada7e:	6564                	.insn	2, 0x6564
+aaaada80:	7461                	.insn	2, 0x7461
+aaaada82:	2c68                	.insn	2, 0x2c68
+aaaada84:	6620                	.insn	2, 0x6620
+aaaada86:	6c65                	.insn	2, 0x6c65
+aaaada88:	2074                	.insn	2, 0x2074
+aaaada8a:	6f6e                	.insn	2, 0x6f6e
+aaaada8c:	2c74                	.insn	2, 0x2c74
+aaaada8e:	6120                	.insn	2, 0x6120
+aaaada90:	20492073          	.insn	4, 0x20492073
+aaaada94:	6964                	.insn	2, 0x6964
+aaaada96:	2c64                	.insn	2, 0x2c64
+aaaada98:	7320                	.insn	2, 0x7320
+aaaada9a:	6375                	.insn	2, 0x6375
+aaaada9c:	2068                	.insn	2, 0x2068
+aaaada9e:	6564                	.insn	2, 0x6564
+aaaadaa0:	7065                	.insn	2, 0x7065
+aaaadaa2:	6120                	.insn	2, 0x6120
+aaaadaa4:	646e                	.insn	2, 0x646e
+aaaadaa6:	6220                	.insn	2, 0x6220
+aaaadaa8:	7469                	.insn	2, 0x7469
+aaaadaaa:	6574                	.insn	2, 0x6574
+aaaadaac:	2072                	.insn	2, 0x2072
+aaaadaae:	6761                	.insn	2, 0x6761
+aaaadab0:	2e796e6f          	jal	x28,aab44596 <__global_pointer$+0x95596>
+aaaadab4:	4920                	.insn	2, 0x4920
+aaaadab6:	6720                	.insn	2, 0x6720
+aaaadab8:	616e                	.insn	2, 0x616e
+aaaadaba:	64656873          	.insn	4, 0x64656873
+aaaadabe:	6d20                	.insn	2, 0x6d20
+aaaadac0:	2079                	.insn	2, 0x2079
+aaaadac2:	6574                	.insn	2, 0x6574
+aaaadac4:	7465                	.insn	2, 0x7465
+aaaadac6:	2068                	.insn	2, 0x2068
+aaaadac8:	6e61                	.insn	2, 0x6e61
+aaaadaca:	2064                	.insn	2, 0x2064
+aaaadacc:	756f7267          	.insn	4, 0x756f7267
+aaaadad0:	646e                	.insn	2, 0x646e
+aaaadad2:	7420                	.insn	2, 0x7420
+aaaadad4:	6568                	.insn	2, 0x6568
+aaaadad6:	206d                	.insn	2, 0x206d
+aaaadad8:	6f74                	.insn	2, 0x6f74
+aaaadada:	68746567          	.insn	4, 0x68746567
+aaaadade:	7265                	.insn	2, 0x7265
+aaaadae0:	202c                	.insn	2, 0x202c
+aaaadae2:	7475                	.insn	2, 0x7475
+aaaadae4:	6574                	.insn	2, 0x6574
+aaaadae6:	6972                	.insn	2, 0x6972
+aaaadae8:	676e                	.insn	2, 0x676e
+aaaadaea:	6120                	.insn	2, 0x6120
+aaaadaec:	6720                	.insn	2, 0x6720
+aaaadaee:	6f72                	.insn	2, 0x6f72
+aaaadaf0:	6e61                	.insn	2, 0x6e61
+aaaadaf2:	7420                	.insn	2, 0x7420
+aaaadaf4:	6168                	.insn	2, 0x6168
+aaaadaf6:	2074                	.insn	2, 0x2074
+aaaadaf8:	656d6163          	bltu	x26,x22,aaaae13a <_data_vma_start+0x113a>
+aaaadafc:	6620                	.insn	2, 0x6620
+aaaadafe:	6f72                	.insn	2, 0x6f72
+aaaadb00:	206d                	.insn	2, 0x206d
+aaaadb02:	796d                	.insn	2, 0x796d
+aaaadb04:	6920                	.insn	2, 0x6920
+aaaadb06:	6d6e                	.insn	2, 0x6d6e
+aaaadb08:	2074736f          	jal	x6,aaaf550e <__global_pointer$+0x4650e>
+aaaadb0c:	6c756f73          	.insn	4, 0x6c756f73
+aaaadb10:	202e                	.insn	2, 0x202e
+aaaadb12:	754a                	.insn	2, 0x754a
+aaaadb14:	6e697473          	.insn	4, 0x6e697473
+aaaadb18:	2065                	.insn	2, 0x2065
+aaaadb1a:	72617473          	.insn	4, 0x72617473
+aaaadb1e:	6574                	.insn	2, 0x6574
+aaaadb20:	2e64                	.insn	2, 0x2e64
+aaaadb22:	5720                	.insn	2, 0x5720
+aaaadb24:	6568                	.insn	2, 0x6568
+aaaadb26:	206e                	.insn	2, 0x206e
+aaaadb28:	20656873          	.insn	4, 0x20656873
+aaaadb2c:	20776173          	.insn	4, 0x20776173
+aaaadb30:	206f6877          	.insn	4, 0x206f6877
+aaaadb34:	7469                	.insn	2, 0x7469
+aaaadb36:	7720                	.insn	2, 0x7720
+aaaadb38:	7361                	.insn	2, 0x7361
+aaaadb3a:	202c                	.insn	2, 0x202c
+aaaadb3c:	20656873          	.insn	4, 0x20656873
+aaaadb40:	7061                	.insn	2, 0x7061
+aaaadb42:	7270                	.insn	2, 0x7270
+aaaadb44:	6863616f          	jal	x2,aaae41ca <__global_pointer$+0x351ca>
+aaaadb48:	6465                	.insn	2, 0x6465
+aaaadb4a:	6d20                	.insn	2, 0x6d20
+aaaadb4c:	2065                	.insn	2, 0x2065
+aaaadb4e:	6e61                	.insn	2, 0x6e61
+aaaadb50:	2064                	.insn	2, 0x2064
+aaaadb52:	64696173          	.insn	4, 0x64696173
+aaaadb56:	202c                	.insn	2, 0x202c
+aaaadb58:	80e2                	.insn	2, 0x80e2
+aaaadb5a:	449c                	.insn	2, 0x449c
+aaaadb5c:	6165                	.insn	2, 0x6165
+aaaadb5e:	2072                	.insn	2, 0x2072
+aaaadb60:	2c726973          	.insn	4, 0x2c726973
+aaaadb64:	7920                	.insn	2, 0x7920
+aaaadb66:	6120756f          	jal	x10,aaab5178 <__global_pointer$+0x6178>
+aaaadb6a:	6572                	.insn	2, 0x6572
+aaaadb6c:	7620                	.insn	2, 0x7620
+aaaadb6e:	7265                	.insn	2, 0x7265
+aaaadb70:	2079                	.insn	2, 0x2079
+aaaadb72:	646e696b          	.insn	4, 0x646e696b
+aaaadb76:	7420                	.insn	2, 0x7420
+aaaadb78:	6976206f          	j	aab10a0e <__global_pointer$+0x61a0e>
+aaaadb7c:	20746973          	.insn	4, 0x20746973
+aaaadb80:	656d                	.insn	2, 0x656d
+aaaadb82:	6f79203b          	.insn	4, 0x6f79203b
+aaaadb86:	2c75                	.insn	2, 0x2c75
+aaaadb88:	4920                	.insn	2, 0x4920
+aaaadb8a:	6820                	.insn	2, 0x6820
+aaaadb8c:	2c65706f          	j	aab04e52 <__global_pointer$+0x55e52>
+aaaadb90:	6420                	.insn	2, 0x6420
+aaaadb92:	6f6e206f          	j	aab90288 <__global_pointer$+0xe1288>
+aaaadb96:	2074                	.insn	2, 0x2074
+aaaadb98:	6562                	.insn	2, 0x6562
+aaaadb9a:	696c                	.insn	2, 0x696c
+aaaadb9c:	7665                	.insn	2, 0x7665
+aaaadb9e:	2065                	.insn	2, 0x2065
+aaaadba0:	6874                	.insn	2, 0x6874
+aaaadba2:	7461                	.insn	2, 0x7461
+aaaadba4:	4920                	.insn	2, 0x4920
+aaaadba6:	6120                	.insn	2, 0x6120
+aaaadba8:	206d                	.insn	2, 0x206d
+aaaadbaa:	6c697567          	.insn	4, 0x6c697567
+aaaadbae:	7974                	.insn	2, 0x7974
+aaaadbb0:	9d80e23f 63204920 	.insn	8, 0x632049209d80e23f
+aaaadbb8:	646c756f          	jal	x10,aab751fe <__global_pointer$+0xc61fe>
+aaaadbbc:	6e20                	.insn	2, 0x6e20
+aaaadbbe:	6120746f          	jal	x8,aaab51d0 <__global_pointer$+0x61d0>
+aaaadbc2:	736e                	.insn	2, 0x736e
+aaaadbc4:	2e726577          	.insn	4, 0x2e726577
+aaaadbc8:	e220                	.insn	2, 0xe220
+aaaadbca:	9c80                	.insn	2, 0x9c80
+aaaadbcc:	6f4e                	.insn	2, 0x6f4e
+aaaadbce:	202c                	.insn	2, 0x202c
+aaaadbd0:	754a                	.insn	2, 0x754a
+aaaadbd2:	6e697473          	.insn	4, 0x6e697473
+aaaadbd6:	2c65                	.insn	2, 0x2c65
+aaaadbd8:	80e2                	.insn	2, 0x80e2
+aaaadbda:	209d                	.insn	2, 0x209d
+aaaadbdc:	64696173          	.insn	4, 0x64696173
+aaaadbe0:	4520                	.insn	2, 0x4520
+aaaadbe2:	696c                	.insn	2, 0x696c
+aaaadbe4:	617a                	.insn	2, 0x617a
+aaaadbe6:	6562                	.insn	2, 0x6562
+aaaadbe8:	6874                	.insn	2, 0x6874
+aaaadbea:	80e2203b          	.insn	4, 0x80e2203b
+aaaadbee:	689c                	.insn	2, 0x689c
+aaaadbf0:	2065                	.insn	2, 0x2065
+aaaadbf2:	7369                	.insn	2, 0x7369
+aaaadbf4:	6d20                	.insn	2, 0x6d20
+aaaadbf6:	2065726f          	jal	x4,aab04dfc <__global_pointer$+0x55dfc>
+aaaadbfa:	766e6f63          	bltu	x28,x6,aaaae378 <_data_vma_start+0x1378>
+aaaadbfe:	6e69                	.insn	2, 0x6e69
+aaaadc00:	20646563          	bltu	x8,x6,aaaade0a <_data_vma_start+0xe0a>
+aaaadc04:	7920666f          	jal	x12,aaab4396 <__global_pointer$+0x5396>
+aaaadc08:	2072756f          	jal	x10,aaad560e <__global_pointer$+0x2660e>
+aaaadc0c:	6e69                	.insn	2, 0x6e69
+aaaadc0e:	6f6e                	.insn	2, 0x6f6e
+aaaadc10:	636e6563          	bltu	x28,x22,aaaae23a <_data_vma_start+0x123a>
+aaaadc14:	2065                	.insn	2, 0x2065
+aaaadc16:	6874                	.insn	2, 0x6874
+aaaadc18:	6e61                	.insn	2, 0x6e61
+aaaadc1a:	4920                	.insn	2, 0x4920
+aaaadc1c:	7720                	.insn	2, 0x7720
+aaaadc1e:	7361                	.insn	2, 0x7361
+aaaadc20:	202c                	.insn	2, 0x202c
+aaaadc22:	6f66                	.insn	2, 0x6f66
+aaaadc24:	2072                	.insn	2, 0x2072
+aaaadc26:	7665                	.insn	2, 0x7665
+aaaadc28:	6e65                	.insn	2, 0x6e65
+aaaadc2a:	7720                	.insn	2, 0x7720
+aaaadc2c:	6568                	.insn	2, 0x6568
+aaaadc2e:	206e                	.insn	2, 0x206e
+aaaadc30:	6568                	.insn	2, 0x6568
+aaaadc32:	6820                	.insn	2, 0x6820
+aaaadc34:	6165                	.insn	2, 0x6165
+aaaadc36:	6472                	.insn	2, 0x6472
+aaaadc38:	7420                	.insn	2, 0x7420
+aaaadc3a:	6168                	.insn	2, 0x6168
+aaaadc3c:	2074                	.insn	2, 0x2074
+aaaadc3e:	6f79                	.insn	2, 0x6f79
+aaaadc40:	2075                	.insn	2, 0x2075
+aaaadc42:	6168                	.insn	2, 0x6168
+aaaadc44:	2064                	.insn	2, 0x2064
+aaaadc46:	666e6f63          	bltu	x28,x6,aaaae2c4 <_data_vma_start+0x12c4>
+aaaadc4a:	7365                	.insn	2, 0x7365
+aaaadc4c:	2c646573          	.insn	4, 0x2c646573
+aaaadc50:	6820                	.insn	2, 0x6820
+aaaadc52:	2065                	.insn	2, 0x2065
+aaaadc54:	6964                	.insn	2, 0x6964
+aaaadc56:	2064                	.insn	2, 0x2064
+aaaadc58:	6f6e                	.insn	2, 0x6f6e
+aaaadc5a:	2074                	.insn	2, 0x2074
+aaaadc5c:	64657263          	bgeu	x10,x6,aaaae2a0 <_data_vma_start+0x12a0>
+aaaadc60:	7469                	.insn	2, 0x7469
+aaaadc62:	6920                	.insn	2, 0x6920
+aaaadc64:	2e74                	.insn	2, 0x2e74
+aaaadc66:	80e2                	.insn	2, 0x80e2
+aaaadc68:	209d                	.insn	2, 0x209d
+aaaadc6a:	80e2                	.insn	2, 0x80e2
+aaaadc6c:	499c                	.insn	2, 0x499c
+aaaadc6e:	7420                	.insn	2, 0x7420
+aaaadc70:	7572                	.insn	2, 0x7572
+aaaadc72:	796c                	.insn	2, 0x796c
+aaaadc74:	7420                	.insn	2, 0x7420
+aaaadc76:	6168                	.insn	2, 0x6168
+aaaadc78:	6b6e                	.insn	2, 0x6b6e
+aaaadc7a:	6820                	.insn	2, 0x6820
+aaaadc7c:	6d69                	.insn	2, 0x6d69
+aaaadc7e:	202e                	.insn	2, 0x202e
+aaaadc80:	6e49                	.insn	2, 0x6e49
+aaaadc82:	7420                	.insn	2, 0x7420
+aaaadc84:	6568                	.insn	2, 0x6568
+aaaadc86:	6c206573          	.insn	4, 0x6c206573
+aaaadc8a:	7361                	.insn	2, 0x7361
+aaaadc8c:	2074                	.insn	2, 0x2074
+aaaadc8e:	6f6d                	.insn	2, 0x6f6d
+aaaadc90:	656d                	.insn	2, 0x656d
+aaaadc92:	746e                	.insn	2, 0x746e
+aaaadc94:	20492073          	.insn	4, 0x20492073
+aaaadc98:	6566                	.insn	2, 0x6566
+aaaadc9a:	6c65                	.insn	2, 0x6c65
+aaaadc9c:	7420                	.insn	2, 0x7420
+aaaadc9e:	6568                	.insn	2, 0x6568
+aaaadca0:	7320                	.insn	2, 0x7320
+aaaadca2:	6e69                	.insn	2, 0x6e69
+aaaadca4:	65726563          	bltu	x4,x23,aaaae2ee <_data_vma_start+0x12ee>
+aaaadca8:	67207473          	.insn	4, 0x67207473
+aaaadcac:	6172                	.insn	2, 0x6172
+aaaadcae:	6974                	.insn	2, 0x6974
+aaaadcb0:	7574                	.insn	2, 0x7574
+aaaadcb2:	6564                	.insn	2, 0x6564
+aaaadcb4:	7420                	.insn	2, 0x7420
+aaaadcb6:	7261776f          	jal	x14,aaac53dc <__global_pointer$+0x163dc>
+aaaadcba:	7364                	.insn	2, 0x7364
+aaaadcbc:	7420                	.insn	2, 0x7420
+aaaadcbe:	6f68                	.insn	2, 0x6f68
+aaaadcc0:	77206573          	.insn	4, 0x77206573
+aaaadcc4:	6f68                	.insn	2, 0x6f68
+aaaadcc6:	7420                	.insn	2, 0x7420
+aaaadcc8:	6968                	.insn	2, 0x6968
+aaaadcca:	6b6e                	.insn	2, 0x6b6e
+aaaadccc:	6f20                	.insn	2, 0x6f20
+aaaadcce:	2066                	.insn	2, 0x2066
+aaaadcd0:	656d                	.insn	2, 0x656d
+aaaadcd2:	7720                	.insn	2, 0x7720
+aaaadcd4:	7469                	.insn	2, 0x7469
+aaaadcd6:	2068                	.insn	2, 0x2068
+aaaadcd8:	646e696b          	.insn	4, 0x646e696b
+aaaadcdc:	656e                	.insn	2, 0x656e
+aaaadcde:	202e7373          	.insn	4, 0x202e7373
+aaaadce2:	6f48                	.insn	2, 0x6f48
+aaaadce4:	77732077          	.insn	4, 0x77732077
+aaaadce8:	6565                	.insn	2, 0x6565
+aaaadcea:	2074                	.insn	2, 0x2074
+aaaadcec:	7369                	.insn	2, 0x7369
+aaaadcee:	7420                	.insn	2, 0x7420
+aaaadcf0:	6568                	.insn	2, 0x6568
+aaaadcf2:	6120                	.insn	2, 0x6120
+aaaadcf4:	6666                	.insn	2, 0x6666
+aaaadcf6:	6365                	.insn	2, 0x6365
+aaaadcf8:	6974                	.insn	2, 0x6974
+aaaadcfa:	6f206e6f          	jal	x28,aaab43ec <__global_pointer$+0x53ec>
+aaaadcfe:	2066                	.insn	2, 0x2066
+aaaadd00:	6568746f          	jal	x8,aab35356 <__global_pointer$+0x86356>
+aaaadd04:	7372                	.insn	2, 0x7372
+aaaadd06:	7420                	.insn	2, 0x7420
+aaaadd08:	7573206f          	j	aaae0c5e <__global_pointer$+0x31c5e>
+aaaadd0c:	61206863          	bltu	x0,x18,aaaae31c <_data_vma_start+0x131c>
+aaaadd10:	7720                	.insn	2, 0x7720
+aaaadd12:	6572                	.insn	2, 0x6572
+aaaadd14:	6374                	.insn	2, 0x6374
+aaaadd16:	2068                	.insn	2, 0x2068
+aaaadd18:	7361                	.insn	2, 0x7361
+aaaadd1a:	4920                	.insn	2, 0x4920
+aaaadd1c:	6120                	.insn	2, 0x6120
+aaaadd1e:	216d                	.insn	2, 0x216d
+aaaadd20:	4920                	.insn	2, 0x4920
+aaaadd22:	2074                	.insn	2, 0x2074
+aaaadd24:	6572                	.insn	2, 0x6572
+aaaadd26:	6f6d                	.insn	2, 0x6f6d
+aaaadd28:	6576                	.insn	2, 0x6576
+aaaadd2a:	6f6d2073          	.insn	4, 0x6f6d2073
+aaaadd2e:	6572                	.insn	2, 0x6572
+aaaadd30:	7420                	.insn	2, 0x7420
+aaaadd32:	6168                	.insn	2, 0x6168
+aaaadd34:	206e                	.insn	2, 0x206e
+aaaadd36:	6168                	.insn	2, 0x6168
+aaaadd38:	666c                	.insn	2, 0x666c
+aaaadd3a:	6d20                	.insn	2, 0x6d20
+aaaadd3c:	2079                	.insn	2, 0x2079
+aaaadd3e:	696d                	.insn	2, 0x696d
+aaaadd40:	726f6673          	.insn	4, 0x726f6673
+aaaadd44:	7574                	.insn	2, 0x7574
+aaaadd46:	656e                	.insn	2, 0x656e
+aaaadd48:	202c                	.insn	2, 0x202c
+aaaadd4a:	6e61                	.insn	2, 0x6e61
+aaaadd4c:	2064                	.insn	2, 0x2064
+aaaadd4e:	2049                	.insn	2, 0x2049
+aaaadd50:	6566                	.insn	2, 0x6566
+aaaadd52:	6c65                	.insn	2, 0x6c65
+aaaadd54:	6120                	.insn	2, 0x6120
+aaaadd56:	66692073          	.insn	4, 0x66692073
+aaaadd5a:	4920                	.insn	2, 0x4920
+aaaadd5c:	6320                	.insn	2, 0x6320
+aaaadd5e:	646c756f          	jal	x10,aab753a4 <__global_pointer$+0xc63a4>
+aaaadd62:	6420                	.insn	2, 0x6420
+aaaadd64:	6569                	.insn	2, 0x6569
+aaaadd66:	6920                	.insn	2, 0x6920
+aaaadd68:	206e                	.insn	2, 0x206e
+aaaadd6a:	6570                	.insn	2, 0x6570
+aaaadd6c:	6361                	.insn	2, 0x6361
+aaaadd6e:	2065                	.insn	2, 0x2065
+aaaadd70:	6f6e                	.insn	2, 0x6f6e
+aaaadd72:	68742077          	.insn	4, 0x68742077
+aaaadd76:	7461                	.insn	2, 0x7461
+aaaadd78:	6d20                	.insn	2, 0x6d20
+aaaadd7a:	2079                	.insn	2, 0x2079
+aaaadd7c:	6e69                	.insn	2, 0x6e69
+aaaadd7e:	6f6e                	.insn	2, 0x6f6e
+aaaadd80:	636e6563          	bltu	x28,x22,aaaae3aa <_data_vma_end+0x1d>
+aaaadd84:	2065                	.insn	2, 0x2065
+aaaadd86:	7369                	.insn	2, 0x7369
+aaaadd88:	6120                	.insn	2, 0x6120
+aaaadd8a:	6f6e6b63          	bltu	x28,x22,aaaae480 <_data_vma_end+0xf3>
+aaaadd8e:	64656c77          	.insn	4, 0x64656c77
+aaaadd92:	20646567          	.insn	4, 0x20646567
+aaaadd96:	7962                	.insn	2, 0x7962
+aaaadd98:	7920                	.insn	2, 0x7920
+aaaadd9a:	202c756f          	jal	x10,aab74f9c <__global_pointer$+0xc5f9c>
+aaaadd9e:	6564                	.insn	2, 0x6564
+aaaadda0:	7261                	.insn	2, 0x7261
+aaaadda2:	6c20                	.insn	2, 0x6c20
+aaaadda4:	6461                	.insn	2, 0x6461
+aaaadda6:	2c79                	.insn	2, 0x2c79
+aaaadda8:	6120                	.insn	2, 0x6120
+aaaaddaa:	646e                	.insn	2, 0x646e
+aaaaddac:	7920                	.insn	2, 0x7920
+aaaaddae:	2072756f          	jal	x10,aaad57b4 <__global_pointer$+0x267b4>
+aaaaddb2:	73756f63          	bltu	x10,x23,aaaae4f0 <_data_vma_end+0x163>
+aaaaddb6:	6e69                	.insn	2, 0x6e69
+aaaaddb8:	e22e                	.insn	2, 0xe22e
+aaaaddba:	9d80                	.insn	2, 0x9d80
+aaaaddbc:	5420                	.insn	2, 0x5420
+aaaaddbe:	7568                	.insn	2, 0x7568
+aaaaddc0:	68742073          	.insn	4, 0x68742073
+aaaaddc4:	2065                	.insn	2, 0x2065
+aaaaddc6:	6f70                	.insn	2, 0x6f70
+aaaaddc8:	7320726f          	jal	x4,aaab54fa <__global_pointer$+0x64fa>
+aaaaddcc:	6675                	.insn	2, 0x6675
+aaaaddce:	6566                	.insn	2, 0x6566
+aaaaddd0:	6572                	.insn	2, 0x6572
+aaaaddd2:	2072                	.insn	2, 0x2072
+aaaaddd4:	7274                	.insn	2, 0x7274
+aaaaddd6:	6569                	.insn	2, 0x6569
+aaaaddd8:	2064                	.insn	2, 0x2064
+aaaaddda:	6f74                	.insn	2, 0x6f74
+aaaadddc:	6320                	.insn	2, 0x6320
+aaaaddde:	6f666d6f          	jal	x26,aab144d4 <__global_pointer$+0x654d4>
+aaaadde2:	7472                	.insn	2, 0x7472
+aaaadde4:	6f20                	.insn	2, 0x6f20
+aaaadde6:	6874                	.insn	2, 0x6874
+aaaadde8:	7265                	.insn	2, 0x7265
+aaaaddea:	6e612073          	.insn	4, 0x6e612073
+aaaaddee:	2064                	.insn	2, 0x2064
+aaaaddf0:	6568                	.insn	2, 0x6568
+aaaaddf2:	7372                	.insn	2, 0x7372
+aaaaddf4:	6c65                	.insn	2, 0x6c65
+aaaaddf6:	2e66                	.insn	2, 0x2e66
+aaaaddf8:	5320                	.insn	2, 0x5320
+aaaaddfa:	6568                	.insn	2, 0x6568
+aaaaddfc:	6920                	.insn	2, 0x6920
+aaaaddfe:	646e                	.insn	2, 0x646e
+aaaade00:	6565                	.insn	2, 0x6565
+aaaade02:	2064                	.insn	2, 0x2064
+aaaade04:	6e696167          	.insn	4, 0x6e696167
+aaaade08:	6465                	.insn	2, 0x6465
+aaaade0a:	7420                	.insn	2, 0x7420
+aaaade0c:	6568                	.insn	2, 0x6568
+aaaade0e:	7220                	.insn	2, 0x7220
+aaaade10:	7365                	.insn	2, 0x7365
+aaaade12:	6769                	.insn	2, 0x6769
+aaaade14:	616e                	.insn	2, 0x616e
+aaaade16:	6974                	.insn	2, 0x6974
+aaaade18:	73206e6f          	jal	x28,aaab454a <__global_pointer$+0x554a>
+aaaade1c:	6568                	.insn	2, 0x6568
+aaaade1e:	6420                	.insn	2, 0x6420
+aaaade20:	7365                	.insn	2, 0x7365
+aaaade22:	7269                	.insn	2, 0x7269
+aaaade24:	6465                	.insn	2, 0x6465
+aaaade26:	202e                	.insn	2, 0x202e
+aaaade28:	7542                	.insn	2, 0x7542
+aaaade2a:	2074                	.insn	2, 0x2074
+aaaade2c:	2c49                	.insn	2, 0x2c49
+aaaade2e:	7420                	.insn	2, 0x7420
+aaaade30:	6568                	.insn	2, 0x6568
+aaaade32:	7420                	.insn	2, 0x7420
+aaaade34:	7572                	.insn	2, 0x7572
+aaaade36:	2065                	.insn	2, 0x2065
+aaaade38:	756d                	.insn	2, 0x756d
+aaaade3a:	6472                	.insn	2, 0x6472
+aaaade3c:	7265                	.insn	2, 0x7265
+aaaade3e:	7265                	.insn	2, 0x7265
+aaaade40:	202c                	.insn	2, 0x202c
+aaaade42:	6566                	.insn	2, 0x6566
+aaaade44:	746c                	.insn	2, 0x746c
+aaaade46:	7420                	.insn	2, 0x7420
+aaaade48:	6568                	.insn	2, 0x6568
+aaaade4a:	6e20                	.insn	2, 0x6e20
+aaaade4c:	7665                	.insn	2, 0x7665
+aaaade4e:	7265                	.insn	2, 0x7265
+aaaade50:	642d                	.insn	2, 0x642d
+aaaade52:	6979                	.insn	2, 0x6979
+aaaade54:	676e                	.insn	2, 0x676e
+aaaade56:	7720                	.insn	2, 0x7720
+aaaade58:	206d726f          	jal	x4,aab8505e <__global_pointer$+0xd605e>
+aaaade5c:	6c61                	.insn	2, 0x6c61
+aaaade5e:	7669                	.insn	2, 0x7669
+aaaade60:	2065                	.insn	2, 0x2065
+aaaade62:	6e69                	.insn	2, 0x6e69
+aaaade64:	6d20                	.insn	2, 0x6d20
+aaaade66:	2079                	.insn	2, 0x2079
+aaaade68:	6f62                	.insn	2, 0x6f62
+aaaade6a:	2c6d6f73          	.insn	4, 0x2c6d6f73
+aaaade6e:	7720                	.insn	2, 0x7720
+aaaade70:	6968                	.insn	2, 0x6968
+aaaade72:	61206863          	bltu	x0,x18,aaaae482 <_data_vma_end+0xf5>
+aaaade76:	6c6c                	.insn	2, 0x6c6c
+aaaade78:	6465776f          	jal	x14,aab054be <__global_pointer$+0x564be>
+aaaade7c:	6f20                	.insn	2, 0x6f20
+aaaade7e:	2066                	.insn	2, 0x2066
+aaaade80:	6f6e                	.insn	2, 0x6f6e
+aaaade82:	6820                	.insn	2, 0x6820
+aaaade84:	2065706f          	j	aab0508a <__global_pointer$+0x5608a>
+aaaade88:	6320726f          	jal	x4,aaab54ba <__global_pointer$+0x64ba>
+aaaade8c:	6f736e6f          	jal	x28,aaae4d82 <__global_pointer$+0x35d82>
+aaaade90:	616c                	.insn	2, 0x616c
+aaaade92:	6974                	.insn	2, 0x6974
+aaaade94:	202e6e6f          	jal	x28,aab94096 <__global_pointer$+0xe5096>
+aaaade98:	6c45                	.insn	2, 0x6c45
+aaaade9a:	7a69                	.insn	2, 0x7a69
+aaaade9c:	6261                	.insn	2, 0x6261
+aaaade9e:	7465                	.insn	2, 0x7465
+aaaadea0:	2068                	.insn	2, 0x2068
+aaaadea2:	6c61                	.insn	2, 0x6c61
+aaaadea4:	77206f73          	.insn	4, 0x77206f73
+aaaadea8:	7065                	.insn	2, 0x7065
+aaaadeaa:	2074                	.insn	2, 0x2074
+aaaadeac:	6e61                	.insn	2, 0x6e61
+aaaadeae:	2064                	.insn	2, 0x2064
+aaaadeb0:	20736177          	.insn	4, 0x20736177
+aaaadeb4:	6e75                	.insn	2, 0x6e75
+aaaadeb6:	6168                	.insn	2, 0x6168
+aaaadeb8:	7070                	.insn	2, 0x7070
+aaaadeba:	2c79                	.insn	2, 0x2c79
+aaaadebc:	6220                	.insn	2, 0x6220
+aaaadebe:	7475                	.insn	2, 0x7475
+aaaadec0:	6820                	.insn	2, 0x6820
+aaaadec2:	7265                	.insn	2, 0x7265
+aaaadec4:	6c612073          	.insn	4, 0x6c612073
+aaaadec8:	77206f73          	.insn	4, 0x77206f73
+aaaadecc:	7361                	.insn	2, 0x7361
+aaaadece:	7420                	.insn	2, 0x7420
+aaaaded0:	6568                	.insn	2, 0x6568
+aaaaded2:	6d20                	.insn	2, 0x6d20
+aaaaded4:	7369                	.insn	2, 0x7369
+aaaaded6:	7265                	.insn	2, 0x7265
+aaaaded8:	2079                	.insn	2, 0x2079
+aaaadeda:	6920666f          	jal	x12,aaab456c <__global_pointer$+0x556c>
+aaaadede:	6e6e                	.insn	2, 0x6e6e
+aaaadee0:	6e65636f          	jal	x6,aab045c6 <__global_pointer$+0x555c6>
+aaaadee4:	202c6563          	bltu	x24,x2,aaaae0ee <_data_vma_start+0x10ee>
+aaaadee8:	63696877          	.insn	4, 0x63696877
+aaaadeec:	2c68                	.insn	2, 0x2c68
+aaaadeee:	6c20                	.insn	2, 0x6c20
+aaaadef0:	6b69                	.insn	2, 0x6b69
+aaaadef2:	2065                	.insn	2, 0x2065
+aaaadef4:	2061                	.insn	2, 0x2061
+aaaadef6:	756f6c63          	bltu	x30,x22,aaaae64e <_data_vma_end+0x2c1>
+aaaadefa:	2064                	.insn	2, 0x2064
+aaaadefc:	6874                	.insn	2, 0x6874
+aaaadefe:	7461                	.insn	2, 0x7461
+aaaadf00:	7020                	.insn	2, 0x7020
+aaaadf02:	7361                	.insn	2, 0x7361
+aaaadf04:	20736573          	.insn	4, 0x20736573
+aaaadf08:	7265766f          	jal	x12,aab0562e <__global_pointer$+0x5662e>
+aaaadf0c:	7420                	.insn	2, 0x7420
+aaaadf0e:	6568                	.insn	2, 0x6568
+aaaadf10:	6620                	.insn	2, 0x6620
+aaaadf12:	6961                	.insn	2, 0x6961
+aaaadf14:	2072                	.insn	2, 0x2072
+aaaadf16:	6f6d                	.insn	2, 0x6f6d
+aaaadf18:	202c6e6f          	jal	x28,aab7411a <__global_pointer$+0xc511a>
+aaaadf1c:	6f66                	.insn	2, 0x6f66
+aaaadf1e:	2072                	.insn	2, 0x2072
+aaaadf20:	2061                	.insn	2, 0x2061
+aaaadf22:	6c696877          	.insn	4, 0x6c696877
+aaaadf26:	2065                	.insn	2, 0x2065
+aaaadf28:	6968                	.insn	2, 0x6968
+aaaadf2a:	6564                	.insn	2, 0x6564
+aaaadf2c:	75622073          	.insn	4, 0x75622073
+aaaadf30:	2074                	.insn	2, 0x2074
+aaaadf32:	6e6e6163          	bltu	x28,x6,aaaae614 <_data_vma_end+0x287>
+aaaadf36:	7420746f          	jal	x8,aaab5678 <__global_pointer$+0x6678>
+aaaadf3a:	7261                	.insn	2, 0x7261
+aaaadf3c:	696e                	.insn	2, 0x696e
+aaaadf3e:	69206873          	.insn	4, 0x69206873
+aaaadf42:	7374                	.insn	2, 0x7374
+aaaadf44:	6220                	.insn	2, 0x6220
+aaaadf46:	6972                	.insn	2, 0x6972
+aaaadf48:	6e746867          	.insn	4, 0x6e746867
+aaaadf4c:	7365                	.insn	2, 0x7365
+aaaadf4e:	41202e73          	.insn	4, 0x41202e73
+aaaadf52:	676e                	.insn	2, 0x676e
+aaaadf54:	6975                	.insn	2, 0x6975
+aaaadf56:	61206873          	.insn	4, 0x61206873
+aaaadf5a:	646e                	.insn	2, 0x646e
+aaaadf5c:	6420                	.insn	2, 0x6420
+aaaadf5e:	7365                	.insn	2, 0x7365
+aaaadf60:	6170                	.insn	2, 0x6170
+aaaadf62:	7269                	.insn	2, 0x7269
+aaaadf64:	6820                	.insn	2, 0x6820
+aaaadf66:	6461                	.insn	2, 0x6461
+aaaadf68:	7020                	.insn	2, 0x7020
+aaaadf6a:	6e65                	.insn	2, 0x6e65
+aaaadf6c:	7465                	.insn	2, 0x7465
+aaaadf6e:	6172                	.insn	2, 0x6172
+aaaadf70:	6574                	.insn	2, 0x6574
+aaaadf72:	2064                	.insn	2, 0x2064
+aaaadf74:	6e69                	.insn	2, 0x6e69
+aaaadf76:	6f74                	.insn	2, 0x6f74
+aaaadf78:	7420                	.insn	2, 0x7420
+aaaadf7a:	6568                	.insn	2, 0x6568
+aaaadf7c:	6320                	.insn	2, 0x6320
+aaaadf7e:	2065726f          	jal	x4,aab05184 <__global_pointer$+0x56184>
+aaaadf82:	6d20666f          	jal	x12,aaab4654 <__global_pointer$+0x5654>
+aaaadf86:	2079                	.insn	2, 0x2079
+aaaadf88:	6568                	.insn	2, 0x6568
+aaaadf8a:	7261                	.insn	2, 0x7261
+aaaadf8c:	3b74                	.insn	2, 0x3b74
+aaaadf8e:	4920                	.insn	2, 0x4920
+aaaadf90:	6220                	.insn	2, 0x6220
+aaaadf92:	2065726f          	jal	x4,aab05198 <__global_pointer$+0x56198>
+aaaadf96:	2061                	.insn	2, 0x2061
+aaaadf98:	6568                	.insn	2, 0x6568
+aaaadf9a:	6c6c                	.insn	2, 0x6c6c
+aaaadf9c:	7720                	.insn	2, 0x7720
+aaaadf9e:	7469                	.insn	2, 0x7469
+aaaadfa0:	6968                	.insn	2, 0x6968
+aaaadfa2:	206e                	.insn	2, 0x206e
+aaaadfa4:	656d                	.insn	2, 0x656d
+aaaadfa6:	7720                	.insn	2, 0x7720
+aaaadfa8:	6968                	.insn	2, 0x6968
+aaaadfaa:	6e206863          	bltu	x0,x2,aaaae69a <_data_vma_end+0x30d>
+aaaadfae:	6968746f          	jal	x8,aab35644 <__global_pointer$+0x86644>
+aaaadfb2:	676e                	.insn	2, 0x676e
+aaaadfb4:	6320                	.insn	2, 0x6320
+aaaadfb6:	646c756f          	jal	x10,aab755fc <__global_pointer$+0xc65fc>
+aaaadfba:	6520                	.insn	2, 0x6520
+aaaadfbc:	7478                	.insn	2, 0x7478
+aaaadfbe:	6e69                	.insn	2, 0x6e69
+aaaadfc0:	73697567          	.insn	4, 0x73697567
+aaaadfc4:	2e68                	.insn	2, 0x2e68
+aaaadfc6:	5720                	.insn	2, 0x5720
+aaaadfc8:	2065                	.insn	2, 0x2065
+aaaadfca:	79617473          	.insn	4, 0x79617473
+aaaadfce:	6465                	.insn	2, 0x6465
+aaaadfd0:	7320                	.insn	2, 0x7320
+aaaadfd2:	7665                	.insn	2, 0x7665
+aaaadfd4:	7265                	.insn	2, 0x7265
+aaaadfd6:	6c61                	.insn	2, 0x6c61
+aaaadfd8:	6820                	.insn	2, 0x6820
+aaaadfda:	7372756f          	jal	x10,aaad5f10 <__global_pointer$+0x26f10>
+aaaadfde:	7720                	.insn	2, 0x7720
+aaaadfe0:	7469                	.insn	2, 0x7469
+aaaadfe2:	2068                	.insn	2, 0x2068
+aaaadfe4:	754a                	.insn	2, 0x754a
+aaaadfe6:	6e697473          	.insn	4, 0x6e697473
+aaaadfea:	2c65                	.insn	2, 0x2c65
+aaaadfec:	6120                	.insn	2, 0x6120
+aaaadfee:	646e                	.insn	2, 0x646e
+aaaadff0:	6920                	.insn	2, 0x6920
+aaaadff2:	2074                	.insn	2, 0x2074
+aaaadff4:	20736177          	.insn	4, 0x20736177
+aaaadff8:	68746977          	.insn	4, 0x68746977
+aaaadffc:	6720                	.insn	2, 0x6720
+aaaadffe:	6572                	.insn	2, 0x6572
+aaaae000:	7461                	.insn	2, 0x7461
+aaaae002:	6420                	.insn	2, 0x6420
+aaaae004:	6669                	.insn	2, 0x6669
+aaaae006:	6966                	.insn	2, 0x6966
+aaaae008:	746c7563          	bgeu	x24,x6,aaaae752 <_data_vma_end+0x3c5>
+aaaae00c:	2079                	.insn	2, 0x2079
+aaaae00e:	6874                	.insn	2, 0x6874
+aaaae010:	7461                	.insn	2, 0x7461
+aaaae012:	4520                	.insn	2, 0x4520
+aaaae014:	696c                	.insn	2, 0x696c
+aaaae016:	617a                	.insn	2, 0x617a
+aaaae018:	6562                	.insn	2, 0x6562
+aaaae01a:	6874                	.insn	2, 0x6874
+aaaae01c:	6320                	.insn	2, 0x6320
+aaaae01e:	646c756f          	jal	x10,aab75664 <__global_pointer$+0xc6664>
+aaaae022:	7420                	.insn	2, 0x7420
+aaaae024:	6165                	.insn	2, 0x6165
+aaaae026:	2072                	.insn	2, 0x2072
+aaaae028:	6568                	.insn	2, 0x6568
+aaaae02a:	7372                	.insn	2, 0x7372
+aaaae02c:	6c65                	.insn	2, 0x6c65
+aaaae02e:	2066                	.insn	2, 0x2066
+aaaae030:	7761                	.insn	2, 0x7761
+aaaae032:	7961                	.insn	2, 0x7961
+aaaae034:	202e                	.insn	2, 0x202e
+aaaae036:	80e2                	.insn	2, 0x80e2
+aaaae038:	499c                	.insn	2, 0x499c
+aaaae03a:	7720                	.insn	2, 0x7720
+aaaae03c:	7369                	.insn	2, 0x7369
+aaaae03e:	2c68                	.insn	2, 0x2c68
+aaaae040:	80e2                	.insn	2, 0x80e2
+aaaae042:	209d                	.insn	2, 0x209d
+aaaae044:	65697263          	bgeu	x18,x22,aaaae688 <_data_vma_end+0x2fb>
+aaaae048:	2064                	.insn	2, 0x2064
+aaaae04a:	2c656873          	.insn	4, 0x2c656873
+aaaae04e:	e220                	.insn	2, 0xe220
+aaaae050:	9c80                	.insn	2, 0x9c80
+aaaae052:	6874                	.insn	2, 0x6874
+aaaae054:	7461                	.insn	2, 0x7461
+aaaae056:	4920                	.insn	2, 0x4920
+aaaae058:	7720                	.insn	2, 0x7720
+aaaae05a:	7265                	.insn	2, 0x7265
+aaaae05c:	2065                	.insn	2, 0x2065
+aaaae05e:	6f74                	.insn	2, 0x6f74
+aaaae060:	6420                	.insn	2, 0x6420
+aaaae062:	6569                	.insn	2, 0x6569
+aaaae064:	7720                	.insn	2, 0x7720
+aaaae066:	7469                	.insn	2, 0x7469
+aaaae068:	2068                	.insn	2, 0x2068
+aaaae06a:	6f79                	.insn	2, 0x6f79
+aaaae06c:	3b75                	.insn	2, 0x3b75
+aaaae06e:	4920                	.insn	2, 0x4920
+aaaae070:	6320                	.insn	2, 0x6320
+aaaae072:	6e61                	.insn	2, 0x6e61
+aaaae074:	6f6e                	.insn	2, 0x6f6e
+aaaae076:	2074                	.insn	2, 0x2074
+aaaae078:	696c                	.insn	2, 0x696c
+aaaae07a:	6576                	.insn	2, 0x6576
+aaaae07c:	6920                	.insn	2, 0x6920
+aaaae07e:	206e                	.insn	2, 0x206e
+aaaae080:	6874                	.insn	2, 0x6874
+aaaae082:	7369                	.insn	2, 0x7369
+aaaae084:	7720                	.insn	2, 0x7720
+aaaae086:	646c726f          	jal	x4,aab756cc <__global_pointer$+0xc66cc>
+aaaae08a:	6f20                	.insn	2, 0x6f20
+aaaae08c:	2066                	.insn	2, 0x2066
+aaaae08e:	696d                	.insn	2, 0x696d
+aaaae090:	79726573          	.insn	4, 0x79726573
+aaaae094:	e22e                	.insn	2, 0xe22e
+aaaae096:	9d80                	.insn	2, 0x9d80
+aaaae098:	4a20                	.insn	2, 0x4a20
+aaaae09a:	7375                	.insn	2, 0x7375
+aaaae09c:	6974                	.insn	2, 0x6974
+aaaae09e:	656e                	.insn	2, 0x656e
+aaaae0a0:	6120                	.insn	2, 0x6120
+aaaae0a2:	6d757373          	.insn	4, 0x6d757373
+aaaae0a6:	6465                	.insn	2, 0x6465
+aaaae0a8:	6120                	.insn	2, 0x6120
+aaaae0aa:	206e                	.insn	2, 0x206e
+aaaae0ac:	6961                	.insn	2, 0x6961
+aaaae0ae:	2072                	.insn	2, 0x2072
+aaaae0b0:	6320666f          	jal	x12,aaab46e2 <__global_pointer$+0x56e2>
+aaaae0b4:	6568                	.insn	2, 0x6568
+aaaae0b6:	7265                	.insn	2, 0x7265
+aaaae0b8:	7566                	.insn	2, 0x7566
+aaaae0ba:	6e6c                	.insn	2, 0x6e6c
+aaaae0bc:	7365                	.insn	2, 0x7365
+aaaae0be:	77202c73          	.insn	4, 0x77202c73
+aaaae0c2:	6968                	.insn	2, 0x6968
+aaaae0c4:	656c                	.insn	2, 0x656c
+aaaae0c6:	7320                	.insn	2, 0x7320
+aaaae0c8:	6568                	.insn	2, 0x6568
+aaaae0ca:	7720                	.insn	2, 0x7720
+aaaae0cc:	7469                	.insn	2, 0x7469
+aaaae0ce:	2068                	.insn	2, 0x2068
+aaaae0d0:	6964                	.insn	2, 0x6964
+aaaae0d2:	6666                	.insn	2, 0x6666
+aaaae0d4:	6369                	.insn	2, 0x6369
+aaaae0d6:	6c75                	.insn	2, 0x6c75
+aaaae0d8:	7974                	.insn	2, 0x7974
+aaaae0da:	7220                	.insn	2, 0x7220
+aaaae0dc:	7065                	.insn	2, 0x7065
+aaaae0de:	6572                	.insn	2, 0x6572
+aaaae0e0:	64657373          	.insn	4, 0x64657373
+aaaae0e4:	6820                	.insn	2, 0x6820
+aaaae0e6:	7265                	.insn	2, 0x7265
+aaaae0e8:	6220                	.insn	2, 0x6220
+aaaae0ea:	7469                	.insn	2, 0x7469
+aaaae0ec:	6574                	.insn	2, 0x6574
+aaaae0ee:	2072                	.insn	2, 0x2072
+aaaae0f0:	6574                	.insn	2, 0x6574
+aaaae0f2:	7261                	.insn	2, 0x7261
+aaaae0f4:	53202e73          	.insn	4, 0x53202e73
+aaaae0f8:	6568                	.insn	2, 0x6568
+aaaae0fa:	6520                	.insn	2, 0x6520
+aaaae0fc:	626d                	.insn	2, 0x626d
+aaaae0fe:	6172                	.insn	2, 0x6172
+aaaae100:	20646563          	bltu	x8,x6,aaaae30a <_data_vma_start+0x130a>
+aaaae104:	6c45                	.insn	2, 0x6c45
+aaaae106:	7a69                	.insn	2, 0x7a69
+aaaae108:	6261                	.insn	2, 0x6261
+aaaae10a:	7465                	.insn	2, 0x7465
+aaaae10c:	2068                	.insn	2, 0x2068
+aaaae10e:	6e61                	.insn	2, 0x6e61
+aaaae110:	2064                	.insn	2, 0x2064
+aaaae112:	64696173          	.insn	4, 0x64696173
+aaaae116:	6920                	.insn	2, 0x6920
+aaaae118:	206e                	.insn	2, 0x206e
+aaaae11a:	2061                	.insn	2, 0x2061
+aaaae11c:	6f76                	.insn	2, 0x6f76
+aaaae11e:	6369                	.insn	2, 0x6369
+aaaae120:	2065                	.insn	2, 0x2065
+aaaae122:	6820666f          	jal	x12,aaab47a4 <__global_pointer$+0x57a4>
+aaaae126:	6c61                	.insn	2, 0x6c61
+aaaae128:	2d66                	.insn	2, 0x2d66
+aaaae12a:	70707573          	.insn	4, 0x70707573
+aaaae12e:	6572                	.insn	2, 0x6572
+aaaae130:	64657373          	.insn	4, 0x64657373
+aaaae134:	6520                	.insn	2, 0x6520
+aaaae136:	6f6d                	.insn	2, 0x6f6d
+aaaae138:	6974                	.insn	2, 0x6974
+aaaae13a:	202c6e6f          	jal	x28,aab7433c <__global_pointer$+0xc533c>
+aaaae13e:	80e2                	.insn	2, 0x80e2
+aaaae140:	469c                	.insn	2, 0x469c
+aaaae142:	7261                	.insn	2, 0x7261
+aaaae144:	7765                	.insn	2, 0x7765
+aaaae146:	6c65                	.insn	2, 0x6c65
+aaaae148:	2c6c                	.insn	2, 0x2c6c
+aaaae14a:	7320                	.insn	2, 0x7320
+aaaae14c:	74656577          	.insn	4, 0x74656577
+aaaae150:	6c20                	.insn	2, 0x6c20
+aaaae152:	6461                	.insn	2, 0x6461
+aaaae154:	2c79                	.insn	2, 0x2c79
+aaaae156:	6420                	.insn	2, 0x6420
+aaaae158:	6165                	.insn	2, 0x6165
+aaaae15a:	6572                	.insn	2, 0x6572
+aaaae15c:	45207473          	.insn	4, 0x45207473
+aaaae160:	696c                	.insn	2, 0x696c
+aaaae162:	617a                	.insn	2, 0x617a
+aaaae164:	6562                	.insn	2, 0x6562
+aaaae166:	6874                	.insn	2, 0x6874
+aaaae168:	202c                	.insn	2, 0x202c
+aaaae16a:	796d                	.insn	2, 0x796d
+aaaae16c:	6220                	.insn	2, 0x6220
+aaaae16e:	6c65                	.insn	2, 0x6c65
+aaaae170:	6465766f          	jal	x12,aab057b6 <__global_pointer$+0x567b6>
+aaaae174:	6120                	.insn	2, 0x6120
+aaaae176:	646e                	.insn	2, 0x646e
+aaaae178:	6f20                	.insn	2, 0x6f20
+aaaae17a:	6c6e                	.insn	2, 0x6c6e
+aaaae17c:	2079                	.insn	2, 0x2079
+aaaae17e:	7266                	.insn	2, 0x7266
+aaaae180:	6569                	.insn	2, 0x6569
+aaaae182:	646e                	.insn	2, 0x646e
+aaaae184:	616d203b          	.insn	4, 0x616d203b
+aaaae188:	2079                	.insn	2, 0x2079
+aaaae18a:	6568                	.insn	2, 0x6568
+aaaae18c:	7661                	.insn	2, 0x7661
+aaaae18e:	6e65                	.insn	2, 0x6e65
+aaaae190:	202c                	.insn	2, 0x202c
+aaaae192:	6e69                	.insn	2, 0x6e69
+aaaae194:	6920                	.insn	2, 0x6920
+aaaae196:	7374                	.insn	2, 0x7374
+aaaae198:	6220                	.insn	2, 0x6220
+aaaae19a:	746e756f          	jal	x10,aab958e0 <__global_pointer$+0xe68e0>
+aaaae19e:	2c79                	.insn	2, 0x2c79
+aaaae1a0:	6220                	.insn	2, 0x6220
+aaaae1a2:	656c                	.insn	2, 0x656c
+aaaae1a4:	61207373          	.insn	4, 0x61207373
+aaaae1a8:	646e                	.insn	2, 0x646e
+aaaae1aa:	7020                	.insn	2, 0x7020
+aaaae1ac:	6572                	.insn	2, 0x6572
+aaaae1ae:	76726573          	.insn	4, 0x76726573
+aaaae1b2:	2065                	.insn	2, 0x2065
+aaaae1b4:	6f79                	.insn	2, 0x6f79
+aaaae1b6:	3b75                	.insn	2, 0x3b75
+aaaae1b8:	6d20                	.insn	2, 0x6d20
+aaaae1ba:	7961                	.insn	2, 0x7961
+aaaae1bc:	7420                	.insn	2, 0x7420
+aaaae1be:	6968                	.insn	2, 0x6968
+aaaae1c0:	65622073          	.insn	4, 0x65622073
+aaaae1c4:	7420                	.insn	2, 0x7420
+aaaae1c6:	6568                	.insn	2, 0x6568
+aaaae1c8:	6c20                	.insn	2, 0x6c20
+aaaae1ca:	7361                	.insn	2, 0x7361
+aaaae1cc:	2074                	.insn	2, 0x2074
+aaaae1ce:	696d                	.insn	2, 0x696d
+aaaae1d0:	726f6673          	.insn	4, 0x726f6673
+aaaae1d4:	7574                	.insn	2, 0x7574
+aaaae1d6:	656e                	.insn	2, 0x656e
+aaaae1d8:	7420                	.insn	2, 0x7420
+aaaae1da:	6168                	.insn	2, 0x6168
+aaaae1dc:	2074                	.insn	2, 0x2074
+aaaae1de:	6f79                	.insn	2, 0x6f79
+aaaae1e0:	2075                	.insn	2, 0x2075
+aaaae1e2:	6c6c6977          	.insn	4, 0x6c6c6977
+aaaae1e6:	6520                	.insn	2, 0x6520
+aaaae1e8:	6576                	.insn	2, 0x6576
+aaaae1ea:	2072                	.insn	2, 0x2072
+aaaae1ec:	66667573          	.insn	4, 0x66667573
+aaaae1f0:	7265                	.insn	2, 0x7265
+aaaae1f2:	2021                	.insn	2, 0x2021
+aaaae1f4:	694c                	.insn	2, 0x694c
+aaaae1f6:	6576                	.insn	2, 0x6576
+aaaae1f8:	202c                	.insn	2, 0x202c
+aaaae1fa:	6e61                	.insn	2, 0x6e61
+aaaae1fc:	2064                	.insn	2, 0x2064
+aaaae1fe:	6562                	.insn	2, 0x6562
+aaaae200:	6820                	.insn	2, 0x6820
+aaaae202:	7061                	.insn	2, 0x7061
+aaaae204:	7970                	.insn	2, 0x7970
+aaaae206:	202c                	.insn	2, 0x202c
+aaaae208:	6e61                	.insn	2, 0x6e61
+aaaae20a:	2064                	.insn	2, 0x2064
+aaaae20c:	616d                	.insn	2, 0x616d
+aaaae20e:	6f20656b          	.insn	4, 0x6f20656b
+aaaae212:	6874                	.insn	2, 0x6874
+aaaae214:	7265                	.insn	2, 0x7265
+aaaae216:	6f732073          	.insn	4, 0x6f732073
+aaaae21a:	e22e                	.insn	2, 0xe22e
+aaaae21c:	9d80                	.insn	2, 0x9d80
+aaaae21e:	4120                	.insn	2, 0x4120
+aaaae220:	646e                	.insn	2, 0x646e
+aaaae222:	6f20                	.insn	2, 0x6f20
+aaaae224:	206e                	.insn	2, 0x206e
+aaaae226:	6874                	.insn	2, 0x6874
+aaaae228:	2065                	.insn	2, 0x2065
+aaaae22a:	6f6d                	.insn	2, 0x6f6d
+aaaae22c:	7272                	.insn	2, 0x7272
+aaaae22e:	4a20776f          	jal	x14,aaab56d0 <__global_pointer$+0x66d0>
+aaaae232:	7375                	.insn	2, 0x7375
+aaaae234:	6974                	.insn	2, 0x6974
+aaaae236:	656e                	.insn	2, 0x656e
+aaaae238:	6420                	.insn	2, 0x6420
+aaaae23a:	6569                	.insn	2, 0x6569
+aaaae23c:	2e64                	.insn	2, 0x2e64
+aaaae23e:	4520                	.insn	2, 0x4520
+aaaae240:	696c                	.insn	2, 0x696c
+aaaae242:	617a                	.insn	2, 0x617a
+aaaae244:	6562                	.insn	2, 0x6562
+aaaae246:	6874                	.insn	2, 0x6874
+aaaae248:	80e2                	.insn	2, 0x80e2
+aaaae24a:	7399                	.insn	2, 0x7399
+aaaae24c:	6820                	.insn	2, 0x6820
+aaaae24e:	6165                	.insn	2, 0x6165
+aaaae250:	7472                	.insn	2, 0x7472
+aaaae252:	722d                	.insn	2, 0x722d
+aaaae254:	6e65                	.insn	2, 0x6e65
+aaaae256:	6964                	.insn	2, 0x6964
+aaaae258:	676e                	.insn	2, 0x676e
+aaaae25a:	6520                	.insn	2, 0x6520
+aaaae25c:	6f6c                	.insn	2, 0x6f6c
+aaaae25e:	7571                	.insn	2, 0x7571
+aaaae260:	6e65                	.insn	2, 0x6e65
+aaaae262:	66206563          	bltu	x0,x2,aaaae8cc <_data_vma_end+0x53f>
+aaaae266:	6961                	.insn	2, 0x6961
+aaaae268:	656c                	.insn	2, 0x656c
+aaaae26a:	2064                	.insn	2, 0x2064
+aaaae26c:	6f74                	.insn	2, 0x6f74
+aaaae26e:	6d20                	.insn	2, 0x6d20
+aaaae270:	2065766f          	jal	x12,aab05476 <__global_pointer$+0x56476>
+aaaae274:	6874                	.insn	2, 0x6874
+aaaae276:	2065                	.insn	2, 0x2065
+aaaae278:	756a                	.insn	2, 0x756a
+aaaae27a:	6764                	.insn	2, 0x6764
+aaaae27c:	7365                	.insn	2, 0x7365
+aaaae27e:	6620                	.insn	2, 0x6620
+aaaae280:	6f72                	.insn	2, 0x6f72
+aaaae282:	206d                	.insn	2, 0x206d
+aaaae284:	6874                	.insn	2, 0x6874
+aaaae286:	6965                	.insn	2, 0x6965
+aaaae288:	2072                	.insn	2, 0x2072
+aaaae28a:	74746573          	.insn	4, 0x74746573
+aaaae28e:	656c                	.insn	2, 0x656c
+aaaae290:	2064                	.insn	2, 0x2064
+aaaae292:	766e6f63          	bltu	x28,x6,aaaaea10 <_data_vma_end+0x683>
+aaaae296:	6369                	.insn	2, 0x6369
+aaaae298:	6974                	.insn	2, 0x6974
+aaaae29a:	69206e6f          	jal	x28,aaab492c <__global_pointer$+0x592c>
+aaaae29e:	206e                	.insn	2, 0x206e
+aaaae2a0:	6874                	.insn	2, 0x6874
+aaaae2a2:	2065                	.insn	2, 0x2065
+aaaae2a4:	6d697263          	bgeu	x18,x22,aaaae968 <_data_vma_end+0x5db>
+aaaae2a8:	6e69                	.insn	2, 0x6e69
+aaaae2aa:	6c61                	.insn	2, 0x6c61
+aaaae2ac:	7469                	.insn	2, 0x7469
+aaaae2ae:	2079                	.insn	2, 0x2079
+aaaae2b0:	7420666f          	jal	x12,aaab49f2 <__global_pointer$+0x59f2>
+aaaae2b4:	6568                	.insn	2, 0x6568
+aaaae2b6:	7320                	.insn	2, 0x7320
+aaaae2b8:	6961                	.insn	2, 0x6961
+aaaae2ba:	746e                	.insn	2, 0x746e
+aaaae2bc:	796c                	.insn	2, 0x796c
+aaaae2be:	7320                	.insn	2, 0x7320
+aaaae2c0:	6675                	.insn	2, 0x6675
+aaaae2c2:	6566                	.insn	2, 0x6566
+aaaae2c4:	6572                	.insn	2, 0x6572
+aaaae2c6:	2e72                	.insn	2, 0x2e72
+aaaae2c8:	4d20                	.insn	2, 0x4d20
+aaaae2ca:	2079                	.insn	2, 0x2079
+aaaae2cc:	6170                	.insn	2, 0x6170
+aaaae2ce:	6f697373          	.insn	4, 0x6f697373
+aaaae2d2:	616e                	.insn	2, 0x616e
+aaaae2d4:	6574                	.insn	2, 0x6574
+aaaae2d6:	6120                	.insn	2, 0x6120
+aaaae2d8:	646e                	.insn	2, 0x646e
+aaaae2da:	6920                	.insn	2, 0x6920
+aaaae2dc:	646e                	.insn	2, 0x646e
+aaaae2de:	6769                	.insn	2, 0x6769
+aaaae2e0:	616e                	.insn	2, 0x616e
+aaaae2e2:	746e                	.insn	2, 0x746e
+aaaae2e4:	6120                	.insn	2, 0x6120
+aaaae2e6:	7070                	.insn	2, 0x7070
+aaaae2e8:	6165                	.insn	2, 0x6165
+aaaae2ea:	736c                	.insn	2, 0x736c
+aaaae2ec:	7720                	.insn	2, 0x7720
+aaaae2ee:	7265                	.insn	2, 0x7265
+aaaae2f0:	2065                	.insn	2, 0x2065
+aaaae2f2:	6f6c                	.insn	2, 0x6f6c
+aaaae2f4:	75207473          	.insn	4, 0x75207473
+aaaae2f8:	6f70                	.insn	2, 0x6f70
+aaaae2fa:	206e                	.insn	2, 0x206e
+aaaae2fc:	6874                	.insn	2, 0x6874
+aaaae2fe:	6d65                	.insn	2, 0x6d65
+aaaae300:	202e                	.insn	2, 0x202e
+aaaae302:	6e41                	.insn	2, 0x6e41
+aaaae304:	2064                	.insn	2, 0x2064
+aaaae306:	6e656877          	.insn	4, 0x6e656877
+aaaae30a:	4920                	.insn	2, 0x4920
+aaaae30c:	7220                	.insn	2, 0x7220
+aaaae30e:	6365                	.insn	2, 0x6365
+aaaae310:	6965                	.insn	2, 0x6965
+aaaae312:	6576                	.insn	2, 0x6576
+aaaae314:	2064                	.insn	2, 0x2064
+aaaae316:	6874                	.insn	2, 0x6874
+aaaae318:	6965                	.insn	2, 0x6965
+aaaae31a:	2072                	.insn	2, 0x2072
+aaaae31c:	646c6f63          	bltu	x24,x6,aaaae97a <_data_vma_end+0x5ed>
+aaaae320:	6120                	.insn	2, 0x6120
+aaaae322:	736e                	.insn	2, 0x736e
+aaaae324:	73726577          	.insn	4, 0x73726577
+aaaae328:	6120                	.insn	2, 0x6120
+aaaae32a:	646e                	.insn	2, 0x646e
+aaaae32c:	6820                	.insn	2, 0x6820
+aaaae32e:	6165                	.insn	2, 0x6165
+aaaae330:	6472                	.insn	2, 0x6472
+aaaae332:	7420                	.insn	2, 0x7420
+aaaae334:	6568                	.insn	2, 0x6568
+aaaae336:	6820                	.insn	2, 0x6820
+aaaae338:	7261                	.insn	2, 0x7261
+aaaae33a:	202c6873          	.insn	4, 0x202c6873
+aaaae33e:	6e75                	.insn	2, 0x6e75
+aaaae340:	6566                	.insn	2, 0x6566
+aaaae342:	6c65                	.insn	2, 0x6c65
+aaaae344:	6e69                	.insn	2, 0x6e69
+aaaae346:	65722067          	.insn	4, 0x65722067
+aaaae34a:	7361                	.insn	2, 0x7361
+aaaae34c:	6e696e6f          	jal	x28,aab44a32 <__global_pointer$+0x95a32>
+aaaae350:	666f2067          	.insn	4, 0x666f2067
+aaaae354:	7420                	.insn	2, 0x7420
+aaaae356:	6568                	.insn	2, 0x6568
+aaaae358:	6d206573          	.insn	4, 0x6d206573
+aaaae35c:	6e65                	.insn	2, 0x6e65
+aaaae35e:	202c                	.insn	2, 0x202c
+aaaae360:	796d                	.insn	2, 0x796d
+aaaae362:	7020                	.insn	2, 0x7020
+aaaae364:	7275                	.insn	2, 0x7275
+aaaae366:	6f70                	.insn	2, 0x6f70
+aaaae368:	20646573          	.insn	4, 0x20646573
+aaaae36c:	7661                	.insn	2, 0x7661
+aaaae36e:	6c61776f          	jal	x14,aaac5a34 <__global_pointer$+0x16a34>
+aaaae372:	6420                	.insn	2, 0x6420
+aaaae374:	6569                	.insn	2, 0x6569
+aaaae376:	2064                	.insn	2, 0x2064
+aaaae378:	7761                	.insn	2, 0x7761
+aaaae37a:	7961                	.insn	2, 0x7961
+aaaae37c:	6f20                	.insn	2, 0x6f20
+aaaae37e:	206e                	.insn	2, 0x206e
+aaaae380:	796d                	.insn	2, 0x796d
+aaaae382:	6c20                	.insn	2, 0x6c20
+aaaae384:	7069                	.insn	2, 0x7069
+aaaae386:	54202e73          	.insn	4, 0x54202e73
+aaaae38a:	7568                	.insn	2, 0x7568
+	...
+
+aaaae38d <_data_vma_end>:
+	...
