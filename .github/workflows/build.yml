@@ -20,15 +20,16 @@ jobs:
       - name: Build
         run: |
           make clean
-          make CC=clang OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump \
+          make CC=clang HOST_CC=clang OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump \
             LDFLAGS="--ld-path=ld.lld -nostdlib -Wl,-e,main"
 
       - name: Organize build artifacts
         run: |
-          source_file=$(find . -maxdepth 1 -name '*.c' -print -quit)
-          program_name=$(basename "$source_file" .c)
-          mkdir -p "build/$program_name"
-          cp "$program_name.elf" "$program_name.bin" "build/$program_name/"
+          for source_file in *.c; do
+            program_name=$(basename "$source_file" .c)
+            mkdir -p "build/$program_name"
+            cp "$program_name.elf" "$program_name.bin" "build/$program_name/"
+          done
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
