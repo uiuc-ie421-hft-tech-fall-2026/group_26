@@ -28,7 +28,7 @@ static inline uint32_t read_cycles(void)
 {
     uint32_t cycles;
 
-    asm volatile(
+    __asm__ volatile(
         "rdcycle %0"
         : "=r"(cycles)
     );
