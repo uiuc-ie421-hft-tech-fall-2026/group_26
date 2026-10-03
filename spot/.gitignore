@@ -1,0 +1,5 @@
+sw/tick_host
+sw/tick.elf
+sw/tick.bin
+sw/tick_pkt.elf
+sim/obj/
