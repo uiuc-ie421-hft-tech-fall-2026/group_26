@@ -154,83 +154,84 @@ typedef union packed {
 } instr_t;
 
 typedef struct packed {
+    logic               valid;
     logic   [31:0]      inst;
     logic   [31:0]      pc;
     logic   [63:0]      order;
-    //logic valid;
 } if_id_stage_reg_t;
 
 
 typedef struct packed {
+    logic               valid;
     logic   [31:0]      inst;
     logic   [31:0]      pc;
     logic   [63:0]      order;
 
     alu_m1_sel_t        alu_m1_sel;
-    alu_m2_sel_t alu_m2_sel;
-    alu_ops alu_op;
+    alu_m2_sel_t        alu_m2_sel;
+    alu_ops             alu_op;
 
-    // what else?
     logic [31:0] rs1_data;
     logic [31:0] rs2_data;
     logic [31:0] imm;
-    logic [4:0] rd;
+    logic [4:0]  rd;
+    logic [4:0]  rs1_s;
+    logic [4:0]  rs2_s;
 
-    logic regfile_we;
-    logic [2:0] cmpop;
-    logic use_cmp;
-    logic mem_read;
-    logic mem_write;
-    logic [2:0] funct3;
-    //logic valid;
+    logic        regfile_we;
+    logic [2:0]  cmpop;
+    logic        use_cmp;
+    logic        mem_read;
+    logic        mem_write;
+    logic [2:0]  funct3;
 } id_ex_stage_reg_t;
 
 typedef struct packed {
+    logic               valid;
     logic   [31:0]      inst;
     logic   [31:0]      pc;
-    logic  [31:0]      pc_wdata;
+    logic   [31:0]      pc_wdata;
     logic   [63:0]      order;
 
-    // what else?
     logic [31:0] alu_result;
-    logic [4:0] rd;
+    logic [4:0]  rd;
     logic [31:0] rs1_data;
     logic [31:0] rs2_data;
 
-    logic regfile_we;
-    logic mem_read;
-    logic mem_write;
-    logic [2:0] funct3;
+    logic        regfile_we;
+    logic        mem_read;
+    logic        mem_write;
+    logic [2:0]  funct3;
     logic [31:0] mem_addr;
     logic [3:0]  mem_rmask;
     logic [3:0]  mem_wmask;
     logic [31:0] mem_rdata;
     logic [31:0] mem_wdata;
-    //logic valid;
+    logic [31:0] mem_eff_addr; // unaligned effective address for load extract
 } ex_mem_stage_reg_t;
 
 typedef struct packed {
+    logic               valid;
     logic   [31:0]      inst;
     logic   [31:0]      pc;
-    logic [31:0]      pc_wdata;
+    logic   [31:0]      pc_wdata;
     logic   [63:0]      order;
 
-    // what else?
     logic [31:0] alu_result;
-    logic [4:0] rd;
+    logic [4:0]  rd;
     logic [31:0] rs1_data;
     logic [31:0] rs2_data;
 
-    logic regfile_we;
-    logic mem_read;
-    logic mem_write;
-    logic [2:0] funct3;
+    logic        regfile_we;
+    logic        mem_read;
+    logic        mem_write;
+    logic [2:0]  funct3;
     logic [31:0] mem_addr;
     logic [3:0]  mem_rmask;
     logic [3:0]  mem_wmask;
     logic [31:0] mem_rdata;
     logic [31:0] mem_wdata;
-    //logic valid;
+    logic [31:0] mem_eff_addr;
 } mem_wb_stage_reg_t;
 
 
