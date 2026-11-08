@@ -1,0 +1,77 @@
+module cpu
+(
+    input   logic        clk,
+    input   logic        rst,
+
+    output  logic [31:0] dram_addr,
+    output  logic        dram_read,
+    output  logic        dram_write,
+    output  logic [63:0] dram_wdata,
+    input   logic        dram_ready,
+
+    input   logic [31:0] dram_raddr,
+    input   logic [63:0] dram_rdata,
+    input   logic        dram_rvalid,
+
+    // Packet window (bypasses caches)
+    input   logic        pkt_valid,
+    input   logic [15:0] pkt_len,
+    output  logic        pkt_pop,
+    output  logic [15:0] pkt_addr,
+    input   logic [31:0] pkt_rdata
+);
+    logic [31:0] imem_addr;
+    logic [3:0]  imem_rmask;
+    logic [31:0] imem_rdata;
+    logic        imem_resp;
+
+    logic [31:0] dmem_addr;
+    logic [3:0]  dmem_rmask;
+    logic [3:0]  dmem_wmask;
+    logic [31:0] dmem_rdata;
+    logic [31:0] dmem_wdata;
+    logic        dmem_resp;
+
+    cpu_pipeline cpu_pipeline_i (
+        .clk(clk),
+        .rst(rst),
+        .imem_addr(imem_addr),
+        .imem_rmask(imem_rmask),
+        .imem_rdata(imem_rdata),
+        .imem_resp(imem_resp),
+        .dmem_addr(dmem_addr),
+        .dmem_rmask(dmem_rmask),
+        .dmem_wmask(dmem_wmask),
+        .dmem_rdata(dmem_rdata),
+        .dmem_wdata(dmem_wdata),
+        .dmem_resp(dmem_resp),
+        .pkt_valid(pkt_valid),
+        .pkt_len(pkt_len),
+        .pkt_pop(pkt_pop),
+        .pkt_addr(pkt_addr),
+        .pkt_rdata(pkt_rdata)
+    );
+
+    memory_subsystem memory_subsystem_i (
+        .clk(clk),
+        .rst(rst),
+        .imem_addr(imem_addr),
+        .imem_rmask(imem_rmask),
+        .imem_rdata(imem_rdata),
+        .imem_resp(imem_resp),
+        .dmem_addr(dmem_addr),
+        .dmem_rmask(dmem_rmask),
+        .dmem_wmask(dmem_wmask),
+        .dmem_wdata(dmem_wdata),
+        .dmem_rdata(dmem_rdata),
+        .dmem_resp(dmem_resp),
+        .dram_addr(dram_addr),
+        .dram_read(dram_read),
+        .dram_write(dram_write),
+        .dram_wdata(dram_wdata),
+        .dram_ready(dram_ready),
+        .dram_raddr(dram_raddr),
+        .dram_rdata(dram_rdata),
+        .dram_rvalid(dram_rvalid)
+    );
+endmodule : cpu
