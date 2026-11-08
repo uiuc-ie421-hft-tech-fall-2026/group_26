@@ -107,12 +107,18 @@ module tb_icache_adapter;
         imem_rmask = 4'hf;
         for (int n = 0; n < 8; n++) begin
             int waited;
+            logic [255:0] expected_line;
+            logic [31:0] expected_word;
             waited = 0;
             while (!imem_resp) begin
                 @(posedge clk);
                 waited++;
                 if (waited > 5000) $fatal(1, "icache timeout at word %0d", n);
             end
+            expected_line = dram.load_line(imem_addr);
+            expected_word = expected_line[32*imem_addr[4:2] +: 32];
+            if (imem_rdata !== expected_word)
+                $fatal(1, "icache data mismatch @%h got %h expected %h", imem_addr, imem_rdata, expected_word);
             $display("FETCH %08x -> %08x", imem_addr, imem_rdata);
             got++;
             // next address in resp cycle (contract)

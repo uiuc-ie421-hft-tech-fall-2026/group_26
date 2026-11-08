@@ -1,0 +1,292 @@
+# Ethan's RTL implementation plan
+## Goal and scope
+
+Build the hardware that receives validated Ethernet / IPv4 / UDP / MoldUDP64 market data, exposes selected ITCH messages to the existing five-stage RISC-V CPU, and transmits laboratory UDP test tickets produced by a small software strategy. Keep an ordinary-load implementation available so the benefit of custom packet reads can be measured fairly.
+
+Use [Architecture_Master.pdf](Architecture_Master.pdf), especially sections 4-10, as the target contract. Use [architecture.md](architecture.md) to understand the starter and [nettsend_cache_report.md](nettsend_cache_report.md) to understand the cache milestone. Record and resolve contract ambiguities before implementing the affected interface. Do not silently combine the starter and version 1 ISA semantics.
+
+The first milestone is the correct simulated receive-to-ticket path. Physical MAC, Versal deployment, and NoC experiments follow. Complete order-book reconstruction, exchange order entry, TCP offload, and Linux on this RV32 core are outside that milestone.
+
+## Starting point
+
+- `rtl/cpu_pipeline.sv` contains the five-stage pipeline, explicit stage valid bits, forwarding, memory handshakes, and commit monitoring. Audit and extend these mechanisms rather than rebuilding the core.
+- `rtl/cpu.sv` wraps the pipeline and `rtl/memory/memory_subsystem.sv`. The cache report records passing directed and randomized simulations; rerun them before relying on this checkout.
+- Packet reads currently use a combinational, frame-relative window. `PKT.POP` is gated in execute. There is no `NET.SEND` implementation.
+- `sim/pkt_axis_feeder.sv` is an 8-bit, single-frame simulation feeder. The pipeline/cache testbenches also have synthetic multi-frame contexts; these are not a validated multi-message receive subsystem.
+- `tools/elf2hex.py` exists, but the complete C workload, synchronous TCM loading, and measurement harness still need integration.
+- The C workload emits `rdcycle`, but the pipeline currently has no CSR opcode decode. Counter support must be implemented or measurement must explicitly use validated testbench instrumentation.
+- The current linker script describes one 64 KiB RAM region. Splitting instruction/data TCM requires a coordinated linker and loader update.
+
+## Working rules
+
+1. Work through the chunks in order. Each chunk should end in a reviewable change with its exit checks passing. Split a chunk into several commits when useful.
+2. Keep the existing pipeline and cache regression paths available. Introduce a selectable TCM system wrapper rather than deleting the cache implementation.
+3. Begin with one clock and vendor-independent interfaces. Add clock crossings in wrappers after the single-clock system works.
+4. Include assertions and a self-checking test with each functional RTL chunk. Add the complete executable regression as soon as the loader works.
+5. Treat proposed filenames and Makefile targets below as names to introduce, not existing commands.
+6. Mark a chunk complete only when its exit evidence is saved. A waveform or a smoke-test print alone does not close a full-system gate.
+
+## Chunk 0 - Reproduce the baseline and freeze the interfaces
+
+**Why first:** establish a reliable starting point and avoid implementing incompatible versions of the packet and ticket contracts.
+
+Steps:
+
+1. Work from `nettsend/`, not the older `spot/` path used in the documents.
+2. Repair or parameterize the Makefile's cache-source location. It currently points at `../OOO_core/mp_ooo`; this checkout has `../archive/OOO_core/mp_ooo`.
+3. Run the existing smoke, pipeline, cache-adapter, and cache-integration suites. Save tool versions, revision, commands, and results. Record missing tools separately from test failures.
+4. Define shared SystemVerilog types for packet requests/responses, message descriptors, release/send handshakes, ticket commands, and fault reasons. Keep full-width sequence numbers and timestamps.
+5. Specify reset cancellation, request acceptance, response lifetime, side-effect completion, and invalid-encoding behavior. Define a generation identifier that prevents responses from a released/reset context being reused.
+6. Freeze version 1: message-relative offsets, unsigned byte/halfword reads, opcode `0x0B`, `NET.SEND` funct3 `110`, and the software-visible ISA version.
+7. Establish one register/constant definition that generates the RTL package and C header. Record provisional capacities and the local MMIO map.
+8. Resolve the PDF's ticket-magic ambiguity: a four-byte field cannot contain the eight ASCII characters `NettSend`. Choose the exact four bytes with the software/receiver interface before implementing the serializer.
+9. Record board/MAC details if available. Leave physical stream adaptation parameterized until the device, port mode, width, metadata, and clocks are known.
+
+Touch/add: `Makefile`, `rtl/pkg/`, a shared interface/register definition, and a short interface decision record.
+
+**Done when:** baseline results are recorded and both RTL and software can use one unambiguous interface definition. No board is required.
+
+### Chunk 0 completion checklist - verified November 8, 2026
+
+Status: **complete for the generic RTL baseline and version 1 interface contract**. The version 1 execution/receive/transmit hardware is still future work. Ethan owns all RTL implementation; the older role split in `roadmap.md` does not allocate RTL work for this plan.
+
+- [x] Run builds from `nettsend/`; fix the default cache-source path to `../archive/OOO_core/mp_ooo` and allow an `OOO` override with a useful missing-source error.
+- [x] Install the missing Verilator tool and record compiler, simulator, Python, make, platform, and repository revision in [chunk0_verification.md](chunk0_verification.md).
+- [x] Reproduce the smoke test, all 120 pipeline/ISS runs, both cache-adapter tests, and all 60 cache-integration/ISS runs. The final combined `make test` passes with assertions enabled.
+- [x] Fix test failure propagation so a failed simulator cannot be hidden by an old trace; missing Verilator now fails rather than reporting a skipped simulation as success. Add isolated negative tests for simulator/comparator failures and missing tools/cache paths.
+- [x] Fix random-seed initialization in the memory simulation models to have one clocked owner. Verify data correctness, different observed latency for different seeds, and replay of latency after reset with the same seed.
+- [x] Strengthen the I-cache adapter test to compare every returned instruction against expected data rather than only printing it.
+- [x] Define version 1 packet request/response, descriptor/context, release, SEND request/response, ticket staging/command, and fault types in the generated [RTL package](../rtl/pkg/nettsend_v1_pkg.sv), preserving 64-bit identities and timestamps.
+- [x] Freeze handshake, cancellation/reset, completion, invalid-encoding, stale-generation, ownership, and byte-order rules in [rtl_interface_v1.md](rtl_interface_v1.md). Keep the legacy frame-relative ISA separate.
+- [x] Freeze the version 1 opcode/funct3 assignments, message-relative reads, unsigned field extraction, and ISA version. These are declarations/contracts, not newly implemented CPU instructions.
+- [x] Add [one JSON definition](../contracts/nettsend_v1.json) and [generator](../tools/gen_contract.py) for the RTL package and [C header](../sw/nettsend_v1.h), including register offsets, capacities, reason codes, telemetry, and ticket layout. Freshness and malformed-schema tests pass; C and SystemVerilog checks pass.
+- [x] Resolve the four-byte ticket magic as ASCII `NTSD` (`4e 54 53 44`); preserve the 56-byte version 1 payload.
+- [x] Search for board/MAC information and record unavailable deployment inputs explicitly. Leave vendor stream/clock/NoC adaptation parameterized for chunk 12.
+- [x] Confirm fixture/host checks and both RISC-V executable builds pass. This checks buildability and fixture outputs, not complete C execution in RTL or a valid latency benchmark.
+
+Evidence and reproduction commands: [chunk0_verification.md](chunk0_verification.md). Remaining known workload/counter/board limits are recorded there and belong to later chunks. Chunk 1 has not been started.
+
+## Chunk 1 - Make core completion and counters trustworthy
+
+Depends on: chunk 0.
+
+Steps:
+
+1. Audit stage validity and advancement under instruction-fetch stalls, data stalls, load-use hazards, and redirects. Hold instruction identity and operands stable while stalled.
+2. Define one architectural retirement event. Assert that an instruction retires at most once and that flushed instructions cannot create an external side effect.
+3. Add 64-bit cycle and retired-instruction counters. Support the read-only CSR accesses needed for `rdcycle`, `rdcycleh`, `rdinstret`, and `rdinstreth`; document the implemented CSR subset and match compiler flags to it.
+4. Make unsupported instructions, unsupported CSR accesses, and unsupported/misaligned ordinary memory operations fail visibly. A documented halt/fault interface is sufficient for this milestone; a full privileged trap system is a separate scope choice.
+5. Expose stable trace fields for instruction identity, retirement, memory effects, packet transactions, releases, and ticket enqueues. Check actual side-effect handshakes instead of inferring them from decoded opcodes.
+
+Touch/add: `rtl/cpu_pipeline.sv`, `rtl/pkg/types.sv`, counter/fault logic, `sim/tb_pipeline.sv`, directed assembly tests, and matching ISS behavior.
+
+**Done when:** reference comparisons pass under randomized fetch/data delays; counter values match independently counted cycles/retirements; stalls do not duplicate retirement.
+
+## Chunk 2 - Add synchronous local memory and run a complete ELF
+
+Depends on: chunk 1. Closes G0 when the corrected workload also passes.
+
+Steps:
+
+1. Add synthesizable synchronous instruction/data RAM wrappers. Start with the PDF's provisional 16 KiB instruction and 32 KiB data budgets, byte write enables, and explicit access latency.
+2. Define the memory map with the linker/loader interface. Preserve reset PC `0xAAAAA000` if practical; make instruction, read-only data, globals, BSS, and stack placement explicit.
+3. Add a selectable system wrapper for TCM versus the existing cache hierarchy. Keep their response contracts consistent and prevent MMIO from being cached.
+4. Extend ELF loading to initialize all loadable segments in the correct memories, honor BSS initialization, and reject out-of-range images. Check byte-address versus word-index conversion in hex loading.
+5. Add runtime loading of packet bytes into the ordinary-load baseline memory. Avoid compiling the fixture bytes into constants that substitute for parsing.
+6. Run the complete ordinary-load executable to an explicit completion marker with a timeout. Check results against the reference and measure a named workload region.
+7. Require the software integration input to fix the empty-ask overflow, define empty-side behavior, and pass host arithmetic checks. Inspect disassembly for unsupported instructions and constant-folded parsing.
+
+Touch/add: `rtl/memory/` TCM modules, system wrapper, `tools/elf2hex.py`, executable testbench, `Makefile`, and coordinated `sw/link.ld`/startup changes.
+
+**Done when:** the full ordinary-load ELF runs correctly on synchronous memory with runtime data, and cycle/instruction counts identify their measurement boundaries.
+
+## Chunk 3 - Implement synchronous bounded packet reads
+
+Depends on: chunk 2. Use a synthetic message responder before the real receive path exists.
+
+Steps:
+
+1. Add a packet execution unit with `req_valid`, `req_ready`, offset/width, and response-valid/data/error signals. Freeze whether responses are pulses or held until capture.
+2. Allow one outstanding packet read. Send each request once, stall the owning instruction until its response is captured, and route results through normal forwarding/writeback.
+3. Compute `rs1 + sign_extended_imm12` with enough width to detect negative offsets and arithmetic overflow before narrowing an address.
+4. Check current context, field width, and message bounds before touching storage. Support unaligned packet fields and big-endian unsigned extraction.
+5. Invalid reads return zero and set a per-message sticky read fault. Keep that fault until release/reset and expose it through status.
+6. Validate operand restrictions for VALID/LEN/POP/SEND and reject reserved encodings. Cancel pending work consistently on reset and reject stale-generation responses.
+7. Implement the ordinary-load view of the same runtime message bytes with the same synchronous local-memory latency. Both paths must share metadata, status, release, and eventual send behavior.
+
+Touch/add: `rtl/network/pkt_exec.sv`, packet interface types, `rtl/cpu_pipeline.sv`, test responders, `sw/pkt.h`, and ISA/ISS tests.
+
+**Done when:** every width/alignment and boundary case passes, including absent context, negative/overflow offsets, delayed responses, dependencies, and reset during a request. No read crosses into a neighboring message.
+
+## Chunk 4 - Serialize release and complete the two-path comparison
+
+Depends on: chunk 3. Closes G1 using synthetic message contexts.
+
+Steps:
+
+1. Replace the execute-stage `pkt_pop` pulse with completion-qualified release-valid/release-ready behavior. Latch the operation so acceptance cannot be repeated during a stall.
+2. Drain older work before release and prevent younger message reads or command stores from overtaking it. Define the same serializing mechanism for SEND, with its enqueue destination added in chunk 9.
+3. Advance the current descriptor/generation only on an accepted release. An empty release has no storage effect; reset suppresses all release/send handshakes.
+4. Update release/send software wrappers with compiler memory clobbers and update reference semantics together with RTL.
+5. Run both complete executables against identical runtime synthetic messages. Their strategy results must agree; measure cycles and retired instructions for the same region.
+6. Stress release with older stores, delayed fetches, taken branches, held responses, and reset. Check stable context across two 32-bit reads of a 64-bit field.
+
+**Done when:** one completed POP produces one release, flushed work produces none, and both complete workloads agree under randomized stalls. Save the initial comparison; it is not yet a network receive benchmark.
+
+## Chunk 5 - Build packet slots and descriptor ownership
+
+Depends on: chunk 4. Inject descriptors directly before adding a parser.
+
+Steps:
+
+1. Add parameterized synchronous packet storage: provisionally four 2048-byte slots, with banked access for unaligned fields. Define arbitration between receive writes and CPU reads.
+2. Add a free-slot allocator, slot generations, and reference counts. Keep allocated message contents immutable while CPU-visible.
+3. Add a sixteen-entry descriptor queue and a stable current descriptor. Include message offset/length, slot/generation, sequence, epoch, type/stock locate, timestamps, and status.
+4. Stage candidate descriptors privately. Reserve enough capacity for all admitted messages before publishing any from a frame; expose the committed group atomically.
+5. Recycle a frame slot only after its final reference is released. Recycle frames with no admitted messages after sequence accounting.
+6. Connect accepted POP operations to descriptor advancement and reference release. Assert against double free, reference underflow, stale generations, and access to unallocated slots.
+
+Touch/add: `rtl/network/packet_store.sv`, `slot_allocator.sv`, `descriptor_queue.sv`, and ownership tests.
+
+**Done when:** injected multi-message/multi-frame sequences survive wraparound, queue full, simultaneous events, delayed reads, release, and reset without byte corruption or early slot reuse.
+
+## Chunk 6 - Normalize the receive stream and capture complete frames
+
+Depends on: chunk 5.
+
+Steps:
+
+1. Define an internal stream carrying data, valid-byte information, frame boundaries, and frame error/status. Implement a parameterized representative wide-stream source for simulation.
+2. Capture ingress timestamp at the first accepted beat. Specify packing and supported final-beat byte patterns rather than assuming every beat is full.
+3. Write bounded frames into allocated slots. The initial accepted envelope is standard untagged Ethernet up to 1514 bytes excluding FCS; slot size is capacity, not the accepted frame limit.
+4. On oversize input, drain through end-of-frame without writing out of bounds. On unavailable resources, discard a complete frame and count the overflow.
+5. State whether the physical receive source permits backpressure. If it does not, continue draining/dropping safely rather than depending on `ready` to stop the wire.
+6. Preserve late MAC error information until validation completes. Publish no CPU descriptor from an unaccepted frame.
+
+Touch/add: `rtl/network/rx_stream_adapter.sv`, `rx_frame_capture.sv`, stream source/checker, and capture tests.
+
+**Done when:** capture is correct across partial final beats, malformed boundaries, oversize frames, MAC errors, bursts, resource exhaustion, and reset. Timestamp boundaries are documented.
+
+## Chunk 7 - Validate, frame, and admit real market messages
+
+Depends on: chunk 6.
+
+Steps:
+
+1. Validate Ethernet type, IPv4 version/IHL/length/checksum, fragmentation restrictions, UDP protocol/length, configured feed identity, and UDP checksum behavior including permitted IPv4 zero checksum.
+2. Reject and count unsupported VLAN, IP options, IPv6, fragmentation, and inconsistent/truncated lengths. Keep descriptors private until the entire frame is accepted.
+3. Parse the MoldUDP64 header and every length-prefixed message with bounded offsets. Handle heartbeat and end-of-session cases explicitly.
+4. Check session and 64-bit sequence continuity across all messages before type/symbol filtering. Define duplicate, gap, and partially overlapping packet behavior from the master contract.
+5. Validate supported ITCH Add Order length, type, and side. Admit configured stock-locate IDs; supply the preconfigured locate-to-symbol mapping.
+6. On a gap, overflow, or required integrity fault, latch the reason, advance the epoch, and disarm ticket generation. Prevent failed frames from partially publishing descriptors.
+7. Commit admitted descriptors in feed order through the reservation mechanism from chunk 5. Count filter drops separately from malformed input and integrity faults.
+
+Touch/add: frame validator, MoldUDP64 framer/sequence tracker, ITCH admission logic, and runtime fixtures/oracle inputs.
+
+**Done when:** valid multi-message frames and all specified rejection/integrity cases match the reference. No malformed frame exposes candidate messages or out-of-bounds bytes.
+
+## Chunk 8 - Integrate the receive path, MMIO, and control state
+
+Depends on: chunk 7. Closes G2.
+
+Steps:
+
+1. Connect stream capture, validation, descriptors, packet execution unit, and CPU into a single-clock receive system.
+2. Implement the generated MMIO map: ISA version, stable current context, fault/status, queue occupancy, ticket staging, ARM, RESYNC, and telemetry. The proposed local base is `0x40000000`; validate decode against the final memory map.
+3. Use aligned little-endian 32-bit register accesses and visible faults for unsupported offsets/subword control writes. Keep packet bytes in network byte order.
+4. Default to disarmed. Enforce disarm, drain/discard, configure, advance epoch, clear state, and rearm sequencing. Require explicit resynchronization after a latched feed fault.
+5. Add snapshot telemetry so software can read stable 64-bit counters without stalling critical packet storage. Document occupancy high-water marks and counter reset/overflow behavior.
+6. Run a complete software message loop on mixed runtime replay. Exercise ordinary-load and PKT access modes with identical descriptors and release behavior.
+
+**Done when:** mixed replay matches the oracle through the complete CPU receive path; fault/recovery behavior is observable; both access modes agree; no queue or ownership assertions fail.
+
+## Chunk 9 - Implement ticket enqueue and NET.SEND
+
+Depends on: chunk 8.
+
+Steps:
+
+1. Add the provisional eight-entry TX command queue and connect SEND to the serializing mechanism from chunk 4.
+2. Snapshot staged side/price/quantity atomically on successful enqueue. Hardware supplies sequence, epoch, symbol, ingress timestamp, and a monotonic ticket ID from trusted context/state.
+3. Reject full, disarmed, faulted, invalid-context/epoch, duplicate-trigger, and out-of-limit commands with the documented reason. Increment ticket ID only on success.
+4. Return success/failure to the destination register exactly once. A full queue returns failure without waiting indefinitely or silently retrying; the software controls bounded retries.
+5. Keep enqueued commands immutable when staging registers change. Drop queued old-epoch commands after a fault/configuration transition and recheck epoch/arm state before launch.
+
+Touch/add: `rtl/network/tx_command_queue.sv`, enqueue gate, MMIO staging, CPU SEND completion, and reference tests.
+
+**Done when:** queue-full, held SEND, staging overwrite, duplicate events, branches/stalls, disarm, epoch change, and reset produce the expected number of unique immutable commands.
+
+## Chunk 10 - Serialize tickets into complete UDP packets
+
+Depends on: chunk 9.
+
+Steps:
+
+1. Serialize the agreed 56-byte version 1 payload with the resolved magic and documented big-endian field layout. Preserve full sequence, ticket ID, and timestamp widths.
+2. Construct Ethernet/IPv4/UDP headers from configured laboratory addresses; compute lengths/checksums and define which framing/FCS functions the MAC supplies.
+3. Use fixed address configuration for the first demo. Keep ARP behavior explicit at the integration boundary.
+4. Honor transmit flow control with stable data/metadata while blocked and correct final-beat valid bytes. Never mix two commands into one frame.
+5. Establish a precise serializer-launch boundary. Recheck arm/epoch before that boundary; a frame already launched cannot be recalled.
+6. Decode emitted packets with an independent receiver/oracle. Capture first accepted TX beat and correlate it with the triggering descriptor/ticket.
+
+Touch/add: `rtl/network/tx_serializer.sv`, `tx_stream_adapter.sv`, packet receiver/checker, and checksum tests.
+
+**Done when:** every accepted, eligible command emits exactly one correct packet under randomized backpressure, with correct invalidation of commands that have not launched.
+
+## Chunk 11 - Close the complete simulation and measurement gate
+
+Depends on: chunk 10. Closes G3.
+
+Steps:
+
+1. Run runtime Ethernet replay through the entire design and compare emitted tickets with the software strategy oracle, including messages that should produce no ticket.
+2. Include mixed symbols/types, multiple messages per frame, controlled bursts, sequence faults, resource exhaustion, reset, and disarm/resynchronization.
+3. Capture t0 first accepted RX beat, t1 validated publication, t2 descriptor current, t3 strategy completion, t4 successful enqueue, and t5 first accepted TX beat. Define strategy completion through an explicit marker or validated trace event.
+4. Report validation, queueing, handler, and enqueue-to-egress intervals separately, plus cycles and retired instructions per message.
+5. Sweep offered load through saturation. Save minimum/median/p99/maximum latency, sample count and percentile method, relevant-event rate, queue high-water marks, drops, and ticket successes/rejections.
+6. Compare ordinary loads and PKT reads with the same runtime bytes, local-memory latency, filtering, strategy, and send mechanism. Keep host parse timing labeled as a microbenchmark.
+
+**Done when:** the full replay agrees with the oracle, mandatory protocol/ownership/fault regressions pass, and the sustainable simulated operating envelope is measured. Do not label stream-interface timestamps as physical wire latency.
+
+## Chunk 12 - Deploy on the board, then run NoC experiments
+
+Depends on: chunk 11 and confirmed board/tool availability. Closes G4 when system evaluation is complete.
+
+Steps:
+
+1. Freeze device, MAC IP/version/port mode, stream format, clocks, reset sequence, FEC, transceiver setup, and supported NoC endpoints. Bring up the vendor MAC example first.
+2. Map generic memories/streams into board wrappers. Add verified asynchronous FIFOs where required and synchronize reset release per domain; do not cross multi-bit request buses with independent synchronizers.
+3. Run synthesis, lint, CDC/reset checks, and implementation. Inspect inferred memories, resource use, timing paths, constraints, and actual post-route clock/slack.
+4. Bring up RX capture, validated receive, CPU processing, and TX in that order. Repeat end-to-end replay and load sweeps on hardware.
+5. Evaluate NoC variants in order: A, packet storage/descriptors local with control traffic elsewhere; B, descriptors transported through supported NoC endpoints into a local queue; C, optional payload transport into local storage.
+6. Keep parser, strategy, and dataset constant. Run each variant without interference and under reproducible background traffic; separate structural transport latency from contention queueing.
+7. Integrate the Linux receive-to-ticket baseline on the board-supported processing system or an explicitly identified alternative platform. Linux application development is a software input; Ethan owns the RTL/control interface it needs.
+8. Archive revision, tool/IP versions, dataset hash, replay pacing, clock, resources, timing, load envelope, and latency endpoints. Calibrate MAC/PCS/FEC/transceiver delays before publishing physical wire-to-wire latency.
+
+**Done when:** timing closes on the deployed device, hardware replay agrees with the oracle, and the claimed comparisons have reproducible evidence. Agree separately whether a stream-only demo is acceptable if physical hardware is unavailable.
+
+## Suggested regression targets to introduce
+
+Existing commands are listed in the cache report. These additional names are proposals:
+
+| Target | Introduce with | What it proves |
+| --- | --- | --- |
+| `test-core-contract` | Chunk 1 | Retirement, counters, visible faults, stall/redirect behavior. |
+| `test-elf` | Chunk 2 | Complete ordinary-load executable with synchronous memory and runtime bytes. |
+| `test-pkt-v1` | Chunks 3-4 | Bounded reads, request lifetime, context faults, safe release, both full ELFs. |
+| `test-ownership` | Chunk 5 | Queue/slot generations, references, atomic publication and reuse. |
+| `test-rx` | Chunks 6-8 | Stream capture, validation, sequence accounting and complete receive path. |
+| `test-tx` | Chunks 9-10 | SEND semantics, immutable commands, checksums and serialized packet contents. |
+| `test-e2e` | Chunk 11 | Runtime replay through CPU to independently checked output packets. |
+| `bench-replay` | Chunk 11 | Reproducible latency distributions, load sweeps, drops and queue occupancy. |
+
+Keep targeted tests fast and run the affected complete executable regression at every integration gate. Re-run the preserved cache suite when shared core/memory contracts change. Extend assertions with each boundary: stable stalled transactions, one response per accepted request, unique retirement/release/enqueue, bounded storage access, and reset suppression of side effects.
+
+## Start here
+
+- [x] Chunk 0: repair the cache path, reproduce baseline results, and freeze the versioned contracts. See the completion checklist and verification report above.
+- [ ] Chunk 1: validate retirement and add counters/fault visibility.
+- [ ] Chunk 2: run the full ordinary-load ELF on synchronous TCM.
+- [ ] Chunks 3-4: run the same workload through synchronous PKT reads and safe release.
+
+This first sequence delivers a trustworthy CPU and packet interface before the receive parser, transmit path, or board-specific integration adds complexity. Do not start with a pipeline rewrite, a wider issue core, or NoC optimization; use the measured handler and implemented timing to choose later optimizations.

@@ -1,6 +1,7 @@
 # NettSend host + RTL build
 ROOT := $(abspath .)
-OOO  := $(abspath ../OOO_core/mp_ooo)
+# Override with `make OOO=/path/to/mp_ooo ...` for another checkout layout.
+OOO ?= $(abspath ../archive/OOO_core/mp_ooo)
 
 LLVM_PREFIX ?= $(shell if [ -x /opt/homebrew/opt/llvm/bin/clang ]; then echo /opt/homebrew/opt/llvm; \
 	elif [ -x /usr/local/opt/llvm/bin/clang ]; then echo /usr/local/opt/llvm; fi)
@@ -24,6 +25,10 @@ endif
 HOST_CC ?= clang
 VERILATOR ?= verilator
 PYTHON ?= python3
+PIPELINE_SEEDS ?= 1 2 3 5 7 11 13 17 19 23 29 31 37 41 43 47 53 59 61 67
+INTEGRATION_SEEDS ?= 1 2 3 5 7 11 13 17 19 23
+PIPELINE_TIMEOUT ?= 30000
+INTEGRATION_TIMEOUT ?= 100000
 
 RV_CFLAGS := -O2 -Wall -Wextra -std=c11 --target=riscv32 -march=rv32i_zicsr -mabi=ilp32 \
 	-ffreestanding -fno-builtin -fno-stack-protector -Isw
@@ -66,7 +71,7 @@ MEM_SRCS := \
 	rtl/memory/memory_subsystem.sv \
 	rtl/cpu.sv
 
-COMMON_VL_FLAGS := --binary --timing -j 1 --timescale 1ns/1ps \
+COMMON_VL_FLAGS := --binary --timing --assert -j 1 --timescale 1ns/1ps \
 	-Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM \
 	-Wno-CASEINCOMPLETE -Wno-BLKSEQ -Wno-UNOPTFLAT -Wno-PINCONNECTEMPTY \
 	-Wno-IMPORTSTAR -Wno-SYMRSVDWORD -Wno-EOFNEWLINE -Wno-VARHIDDEN \
@@ -75,7 +80,8 @@ COMMON_VL_FLAGS := --binary --timing -j 1 --timescale 1ns/1ps \
 ASM_SRC := $(wildcard tests/asm/*.s)
 ASM_HEX := $(ASM_SRC:.s=.hex)
 
-.PHONY: all tools fixtures check host riscv asm sim \
+.PHONY: all tools fixtures check host riscv asm sim check-verilator check-cache \
+	contract contract-check test-contract test-build test-memory-models \
 	test-pipeline test-icache test-dcache test-integration test clean
 
 all: tools fixtures host riscv asm sim
@@ -86,6 +92,35 @@ tools:
 	@echo "cc $(CC)"
 	@if command -v $(VERILATOR) >/dev/null 2>&1; then echo "verilator $$($(VERILATOR) --version)"; \
 	else echo "verilator not installed"; fi
+
+check-verilator:
+	@command -v $(VERILATOR) >/dev/null 2>&1 || { echo "missing Verilator: $(VERILATOR)"; exit 1; }
+
+check-cache:
+	@test -f "$(OOO)/rtl/pkg/params.sv" || { echo "missing cache sources at $(OOO); set OOO=/path/to/mp_ooo"; exit 1; }
+
+contract:
+	$(PYTHON) tools/gen_contract.py
+
+contract-check:
+	$(PYTHON) tools/gen_contract.py --check
+
+test-contract: contract-check check-verilator
+	$(PYTHON) -m unittest discover -s tests -p 'test_contract.py' -v
+	@mkdir -p sim/obj_contract
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -Isw tests/contract_header.c -o sim/obj_contract/contract_header
+	sim/obj_contract/contract_header
+	$(VERILATOR) --binary --timing --assert -j 1 --top-module tb_contract \
+		-Mdir sim/obj_contract rtl/pkg/nettsend_v1_pkg.sv sim/tb_contract.sv
+	sim/obj_contract/Vtb_contract
+
+test-build:
+	$(PYTHON) -m unittest discover -s tests -p 'test_build.py' -v
+
+test-memory-models: check-verilator
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_memory_models \
+		-Mdir sim/obj_memory_models sim/mem_delay.sv sim/dram_model.sv sim/tb_memory_models.sv
+	sim/obj_memory_models/Vtb_memory_models
 
 fixtures: sw/frame_data.h
 
@@ -113,8 +148,7 @@ tests/asm/%.hex: tests/asm/%.s tools/asm2hex.py
 	$(PYTHON) tools/asm2hex.py $< -o $@
 
 # ---- Smoke test (pipeline only, no caches) ----
-sim: fixtures
-	@if ! command -v $(VERILATOR) >/dev/null 2>&1; then echo "verilator missing; skip sim"; exit 0; fi
+sim: fixtures check-verilator
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_top \
 		-Mdir sim/obj \
 		-Irtl -Irtl/pkg \
@@ -123,18 +157,17 @@ sim: fixtures
 	sim/obj/Vtb_top
 
 # ---- Pipeline random-latency suite ----
-test-pipeline: asm
-	@if ! command -v $(VERILATOR) >/dev/null 2>&1; then echo "verilator missing"; exit 1; fi
+test-pipeline: asm check-verilator
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_pipeline \
 		-Mdir sim/obj_pipeline \
 		-Irtl -Irtl/pkg \
 		rtl/pkg/types.sv rtl/regfile.sv rtl/cpu_pipeline.sv \
 		sim/mem_delay.sv sim/tb_pipeline.sv
 	@mkdir -p sim/obj_pipeline
-	@for prog in $(ASM_HEX); do \
-	  for seed in 1 2 3 5 7 11 13 17 19 23 29 31 37 41 43 47 53 59 61 67; do \
+	@set -eu; for prog in $(ASM_HEX); do \
+	  for seed in $(PIPELINE_SEEDS); do \
 	    echo "== pipeline $$prog seed=$$seed =="; \
-	    sim/obj_pipeline/Vtb_pipeline +PROG=$$prog +SEED=$$seed +TRACE=sim/obj_pipeline/dut.csv +TIMEOUT=30000; \
+	    sim/obj_pipeline/Vtb_pipeline +PROG=$$prog +SEED=$$seed +TRACE=sim/obj_pipeline/dut.csv +TIMEOUT=$(PIPELINE_TIMEOUT); \
 	    $(PYTHON) tools/rv32i_iss.py --mem $$prog --pkt tests/fixtures/add_order.bin \
 	      --pkt tests/fixtures/add_order2.bin --trace sim/obj_pipeline/iss.csv --max-inst 2000 \
 	      --compare sim/obj_pipeline/dut.csv || exit 1; \
@@ -143,8 +176,7 @@ test-pipeline: asm
 	@echo "PASS test-pipeline"
 
 # ---- Adapter tests ----
-test-icache: asm
-	@if ! command -v $(VERILATOR) >/dev/null 2>&1; then echo "verilator missing"; exit 1; fi
+test-icache: asm check-verilator check-cache
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_icache_adapter \
 		-Mdir sim/obj_icache \
 		-Irtl -Irtl/pkg -Irtl/memory \
@@ -156,8 +188,7 @@ test-icache: asm
 		sim/dram_model.sv sim/tb_icache_adapter.sv
 	sim/obj_icache/Vtb_icache_adapter +PROG=tests/asm/alu_fwd.hex +SEED=7
 
-test-dcache:
-	@if ! command -v $(VERILATOR) >/dev/null 2>&1; then echo "verilator missing"; exit 1; fi
+test-dcache: check-verilator check-cache
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_dcache_adapter \
 		-Mdir sim/obj_dcache \
 		-Irtl -Irtl/pkg -Irtl/memory \
@@ -170,8 +201,7 @@ test-dcache:
 	sim/obj_dcache/Vtb_dcache_adapter +SEED=3
 
 # ---- Full integration ----
-test-integration: asm
-	@if ! command -v $(VERILATOR) >/dev/null 2>&1; then echo "verilator missing"; exit 1; fi
+test-integration: asm check-verilator check-cache
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_cache_integration \
 		-Mdir sim/obj_integration \
 		-Irtl -Irtl/pkg -Irtl/memory \
@@ -179,11 +209,11 @@ test-integration: asm
 		$(PIPE_SRCS) $(MEM_SRCS) \
 		sim/dram_model.sv sim/tb_cache_integration.sv
 	@mkdir -p sim/obj_integration
-	@for prog in $(ASM_HEX); do \
-	  for seed in 1 2 3 5 7 11 13 17 19 23; do \
+	@set -eu; for prog in $(ASM_HEX); do \
+	  for seed in $(INTEGRATION_SEEDS); do \
 	    echo "== integration $$prog seed=$$seed =="; \
 	    sim/obj_integration/Vtb_cache_integration +PROG=$$prog +SEED=$$seed \
-	      +TRACE=sim/obj_integration/dut.csv +TIMEOUT=100000; \
+	      +TRACE=sim/obj_integration/dut.csv +TIMEOUT=$(INTEGRATION_TIMEOUT); \
 	    $(PYTHON) tools/rv32i_iss.py --mem $$prog --pkt tests/fixtures/add_order.bin \
 	      --pkt tests/fixtures/add_order2.bin --trace sim/obj_integration/iss.csv --max-inst 5000 \
 	      --compare sim/obj_integration/dut.csv || exit 1; \
@@ -191,10 +221,11 @@ test-integration: asm
 	done
 	@echo "PASS test-integration"
 
-test: sim test-pipeline test-icache test-dcache test-integration
+test: test-build test-contract test-memory-models sim test-pipeline test-icache test-dcache test-integration
 	@echo "PASS all NettSend tests"
 
 clean:
 	rm -f sw/tick_host sw/tick.elf sw/tick.bin sw/tick_pkt.elf
 	rm -f tests/asm/*.hex
-	rm -rf sim/obj sim/obj_pipeline sim/obj_icache sim/obj_dcache sim/obj_integration
+	rm -rf sim/obj sim/obj_pipeline sim/obj_icache sim/obj_dcache sim/obj_integration \
+		sim/obj_contract sim/obj_memory_models
