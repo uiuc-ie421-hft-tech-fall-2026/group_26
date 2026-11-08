@@ -6,6 +6,7 @@ addi/slti/sltiu/xori/ori/andi/slli/srli/srai,
 add/sub/sll/slt/sltu/xor/srl/sra/or/and,
 lb/lh/lw/lbu/lhu, sb/sh/sw,
 pkt.lb/pkt.lh/pkt.lw/pkt.valid/pkt.len/pkt.pop,
+rdcycle/rdcycleh/rdinstret/rdinstreth, fence,
 li (pseudo), j, nop, .word, labels.
 """
 
@@ -157,7 +158,8 @@ def assemble(text: str) -> bytes:
         parts = re.split(r"[,\s]+", line)
         op = parts[0].lower()
         if op == "li":
-            imm = int(parts[2], 0)
+            imm = int(parts[2], 0) & 0xffffffff
+            imm = imm if imm < 0x80000000 else imm - 0x100000000
             if -2048 <= imm <= 2047:
                 pc += 4
             else:
@@ -177,6 +179,11 @@ def assemble(text: str) -> bytes:
 
         if op == "nop":
             inst = enc_i(0, 0, 0, 0, 0x13)
+        elif op in ("rdcycle", "rdcycleh", "rdinstret", "rdinstreth"):
+            csr = {"rdcycle":0xc00, "rdcycleh":0xc80, "rdinstret":0xc02, "rdinstreth":0xc82}[op]
+            inst = enc_i(csr, 0, 2, reg(parts[1]), 0x73)
+        elif op == "fence":
+            inst = 0x0ff0000f
         elif op == ".word":
             inst = int(parts[1], 0) & 0xFFFFFFFF
         elif op == "li":

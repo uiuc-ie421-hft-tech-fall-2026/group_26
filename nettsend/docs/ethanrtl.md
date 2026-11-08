@@ -14,7 +14,7 @@ The first milestone is the correct simulated receive-to-ticket path. Physical MA
 - Packet reads currently use a combinational, frame-relative window. `PKT.POP` is gated in execute. There is no `NET.SEND` implementation.
 - `sim/pkt_axis_feeder.sv` is an 8-bit, single-frame simulation feeder. The pipeline/cache testbenches also have synthetic multi-frame contexts; these are not a validated multi-message receive subsystem.
 - `tools/elf2hex.py` exists, but the complete C workload, synchronous TCM loading, and measurement harness still need integration.
-- The C workload emits `rdcycle`, but the pipeline currently has no CSR opcode decode. Counter support must be implemented or measurement must explicitly use validated testbench instrumentation.
+- At the chunk 0 baseline, the C workload emitted `rdcycle` without CSR support. Chunk 1 now implements cycle/retirement counter reads and independently checked instrumentation; see [core_contract.md](core_contract.md).
 - The current linker script describes one 64 KiB RAM region. Splitting instruction/data TCM requires a coordinated linker and loader update.
 
 ## Working rules
@@ -64,7 +64,7 @@ Status: **complete for the generic RTL baseline and version 1 interface contract
 - [x] Search for board/MAC information and record unavailable deployment inputs explicitly. Leave vendor stream/clock/NoC adaptation parameterized for chunk 12.
 - [x] Confirm fixture/host checks and both RISC-V executable builds pass. This checks buildability and fixture outputs, not complete C execution in RTL or a valid latency benchmark.
 
-Evidence and reproduction commands: [chunk0_verification.md](chunk0_verification.md). Remaining known workload/counter/board limits are recorded there and belong to later chunks. Chunk 1 has not been started.
+Evidence and reproduction commands: [chunk0_verification.md](chunk0_verification.md). That report preserves the limits at the chunk 0 baseline. Counter support is now covered by chunk 1 below; the workload and board work remain later chunks.
 
 ## Chunk 1 - Make core completion and counters trustworthy
 
@@ -81,6 +81,24 @@ Steps:
 Touch/add: `rtl/cpu_pipeline.sv`, `rtl/pkg/types.sv`, counter/fault logic, `sim/tb_pipeline.sv`, directed assembly tests, and matching ISS behavior.
 
 **Done when:** reference comparisons pass under randomized fetch/data delays; counter values match independently counted cycles/retirements; stalls do not duplicate retirement.
+
+### Chunk 1 completion checklist - verified November 8, 2026
+
+Status: **complete for the current blocking pipeline, counter subset, precise fault/halt behavior, and trace/checker integration**. The implemented contract is in [core_contract.md](core_contract.md); results and limits are in [chunk1_verification.md](chunk1_verification.md).
+
+- [x] Audit stage advancement, fetch/skid redirect handling, forwarding, and held operand refresh. Assert stable held identity, unique contiguous retirement, redirect squash, and suppression of reset/fault side effects.
+- [x] Gate retirement and register/memory/packet effects during reset, drain older work on faults, and suppress younger execution.
+- [x] Add 64-bit cycle and retirement counters with the four read-only low/high CSR addresses. Serialize reads behind older work; test all zero-source CSRRS/CSRRC/CSRRSI/CSRRCI forms and reject writes, including nonzero register indices containing zero.
+- [x] Check counter values against independent edge/retirement counts on every cycle. Verify read timing, dependencies, halted behavior, reset interruption, and low-half rollover with nonzero high halves.
+- [x] Add visible sticky fault/halt outputs and metadata for invalid instructions/CSR accesses, misaligned memory/taken targets, and injected instruction/data bus errors. Verify precise state and older bus-error priority.
+- [x] Export typed retirement and completion-time events through pipeline/CPU outputs. Save actual packet read/pop events through MEM/WB; correlate real event identities with retirement. Keep unimplemented ticket enqueue explicitly zero.
+- [x] Update the ISS, small assembler, testbenches, and build sources together. Fix unsigned signed-load trace formatting and unsigned `li` label sizing; independently cross-check selected instruction encodings against LLVM.
+- [x] Pass 232 core-contract cases (58 scenarios x four delay seeds), comparing complete traces, all registers, checked memory, faults, and actual release counts. This includes five reset interruption scenarios and generated dependency programs.
+- [x] Pass all eight valid assembly programs across twenty pipeline seeds (160 comparisons) and ten cache-integration seeds (80 comparisons), with independent counter/effect scoreboards active.
+- [x] Pass `make lint-core` without suppressing loop, latch, width, or multi-driver warnings; split event/result construction from operand/fault calculation to eliminate combinational feedback warnings.
+- [x] Pass the complete `make test`, LLVM/reference unit checks, fixture/host checks, forced RISC-V rebuilds, and patch whitespace checks. Preserve evidence in the verification report and local logs.
+
+The cache wrapper currently ties error inputs low because its memory protocol has no error channel. Full privileged traps, synchronous version 1 packet reads/release, complete C execution on TCM, and board deployment are not claimed by this gate. Chunk 2 is next.
 
 ## Chunk 2 - Add synchronous local memory and run a complete ELF
 
@@ -271,7 +289,7 @@ Existing commands are listed in the cache report. These additional names are pro
 
 | Target | Introduce with | What it proves |
 | --- | --- | --- |
-| `test-core-contract` | Chunk 1 | Retirement, counters, visible faults, stall/redirect behavior. |
+| `test-core-contract` | Implemented in chunk 1 | Retirement, counters, visible faults, stall/redirect behavior, LLVM/reference checks. |
 | `test-elf` | Chunk 2 | Complete ordinary-load executable with synchronous memory and runtime bytes. |
 | `test-pkt-v1` | Chunks 3-4 | Bounded reads, request lifetime, context faults, safe release, both full ELFs. |
 | `test-ownership` | Chunk 5 | Queue/slot generations, references, atomic publication and reuse. |
@@ -285,7 +303,7 @@ Keep targeted tests fast and run the affected complete executable regression at 
 ## Start here
 
 - [x] Chunk 0: repair the cache path, reproduce baseline results, and freeze the versioned contracts. See the completion checklist and verification report above.
-- [ ] Chunk 1: validate retirement and add counters/fault visibility.
+- [x] Chunk 1: validate retirement and add counters/fault visibility. See the completion checklist and verification report above.
 - [ ] Chunk 2: run the full ordinary-load ELF on synchronous TCM.
 - [ ] Chunks 3-4: run the same workload through synchronous PKT reads and safe release.
 

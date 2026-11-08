@@ -1,4 +1,5 @@
 module cpu
+import rv32i_types::*;
 (
     input   logic        clk,
     input   logic        rst,
@@ -18,7 +19,13 @@ module cpu
     input   logic [15:0] pkt_len,
     output  logic        pkt_pop,
     output  logic [15:0] pkt_addr,
-    input   logic [31:0] pkt_rdata
+    input   logic [31:0] pkt_rdata,
+    output  logic halted,
+    output  logic [2:0] fault_code,
+    output  logic [31:0] fault_pc, fault_inst, fault_value,
+    output  logic [63:0] cycle_count, instret_count,
+    output  core_trace_t trace,
+    output  core_events_t events
 );
     logic [31:0] imem_addr;
     logic [3:0]  imem_rmask;
@@ -39,17 +46,22 @@ module cpu
         .imem_rmask(imem_rmask),
         .imem_rdata(imem_rdata),
         .imem_resp(imem_resp),
+        .imem_error(1'b0),
         .dmem_addr(dmem_addr),
         .dmem_rmask(dmem_rmask),
         .dmem_wmask(dmem_wmask),
         .dmem_rdata(dmem_rdata),
         .dmem_wdata(dmem_wdata),
         .dmem_resp(dmem_resp),
+        .dmem_error(1'b0),
         .pkt_valid(pkt_valid),
         .pkt_len(pkt_len),
         .pkt_pop(pkt_pop),
         .pkt_addr(pkt_addr),
-        .pkt_rdata(pkt_rdata)
+        .pkt_rdata(pkt_rdata),
+        .halted(halted), .fault_code(fault_code),
+        .fault_pc(fault_pc), .fault_inst(fault_inst), .fault_value(fault_value),
+        .cycle_count(cycle_count), .instret_count(instret_count), .trace(trace), .events(events)
     );
 
     memory_subsystem memory_subsystem_i (

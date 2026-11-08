@@ -65,12 +65,14 @@ module tb_pipeline;
     cpu_pipeline dut (
         .clk(clk), .rst(rst),
         .imem_addr(imem_addr), .imem_rmask(imem_rmask),
-        .imem_rdata(imem_rdata), .imem_resp(imem_resp),
+        .imem_rdata(imem_rdata), .imem_resp(imem_resp), .imem_error(1'b0),
         .dmem_addr(dmem_addr), .dmem_rmask(dmem_rmask),
         .dmem_wmask(dmem_wmask), .dmem_rdata(dmem_rdata),
-        .dmem_wdata(dmem_wdata), .dmem_resp(dmem_resp),
+        .dmem_wdata(dmem_wdata), .dmem_resp(dmem_resp), .dmem_error(1'b0),
         .pkt_valid(pkt_valid), .pkt_len(pkt_len),
-        .pkt_pop(pkt_pop), .pkt_addr(pkt_addr), .pkt_rdata(pkt_rdata)
+        .pkt_pop(pkt_pop), .pkt_addr(pkt_addr), .pkt_rdata(pkt_rdata),
+        .halted(), .fault_code(), .fault_pc(), .fault_inst(), .fault_value(),
+        .cycle_count(), .instret_count(), .trace(), .events()
     );
 
     // Load a synthetic ITCH-like frame (price at offset 44 = 10000)
@@ -94,6 +96,12 @@ module tb_pipeline;
         frames[1][46] = 8'h4e; frames[1][47] = 8'h20; // 20000
     endtask
 
+    core_checker #(.CSR_PATH("sim/obj_pipeline/csr.csv")) checker_i (
+        .clk(clk), .rst(rst), .halted(dut.halted),
+        .cycle_count(dut.cycle_count), .instret_count(dut.instret_count),
+        .trace(dut.trace), .events(dut.events)
+    );
+
     initial begin
         seed = 1;
         prog = "tests/asm/alu_fwd.hex";
@@ -115,7 +123,7 @@ module tb_pipeline;
         $fwrite(fd, "order,pc,inst,rd,rd_wdata,mem_addr,mem_rmask,mem_wmask,mem_wdata,mem_rdata,pkt_pop\n");
 
         repeat (5) @(posedge clk);
-        rst = 0;
+        @(negedge clk); rst = 0;
 
         commits = 0;
         begin
@@ -123,6 +131,7 @@ module tb_pipeline;
             done = 0;
             for (int c = 0; c < timeout_cycles && !done; c++) begin
                 @(posedge clk);
+                if (dut.halted) $fatal(1, "unexpected CPU fault code=%0d pc=%h", dut.fault_code, dut.fault_pc);
                 if (dut.commit) begin
                     $fwrite(fd, "%0d,%08x,%08x,%0d,%08x,%08x,%x,%x,%08x,%08x,%0d\n",
                         dut.monitor_order,
@@ -135,7 +144,7 @@ module tb_pipeline;
                         dut.monitor_mem_wmask,
                         dut.monitor_mem_wdata,
                         dut.monitor_mem_rdata,
-                        (dut.monitor_inst[6:0] == 7'b0001011 && dut.monitor_inst[14:12] == 3'b101) ? 1 : 0
+                        dut.trace.pkt_pop ? 1 : 0
                     );
                     commits++;
                     if (dut.monitor_inst == 32'h0000006f)

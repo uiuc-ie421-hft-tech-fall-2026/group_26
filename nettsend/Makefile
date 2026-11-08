@@ -40,6 +40,7 @@ PKG_SRCS := \
 	$(OOO)/rtl/pkg/params.sv \
 	$(OOO)/rtl/pkg/cache_types.sv \
 	$(OOO)/rtl/pkg/rv32im_types.sv \
+	rtl/pkg/nettsend_v1_pkg.sv \
 	rtl/pkg/types.sv
 
 HELPER_SRCS := \
@@ -81,7 +82,7 @@ ASM_SRC := $(wildcard tests/asm/*.s)
 ASM_HEX := $(ASM_SRC:.s=.hex)
 
 .PHONY: all tools fixtures check host riscv asm sim check-verilator check-cache \
-	contract contract-check test-contract test-build test-memory-models \
+	contract contract-check test-contract test-build test-memory-models test-core-contract lint-core \
 	test-pipeline test-icache test-dcache test-integration test clean
 
 all: tools fixtures host riscv asm sim
@@ -116,6 +117,22 @@ test-contract: contract-check check-verilator
 
 test-build:
 	$(PYTHON) -m unittest discover -s tests -p 'test_build.py' -v
+
+lint-core: contract-check check-verilator
+	$(VERILATOR) --lint-only --timing --assert -Wall \
+		-Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-EOFNEWLINE \
+		--top-module cpu_pipeline rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv rtl/regfile.sv rtl/cpu_pipeline.sv
+
+test-core-contract: contract-check check-verilator lint-core
+	$(PYTHON) -m unittest discover -s tests -p 'test_iss.py' -v
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_core_contract \
+		-Mdir sim/obj_core_contract rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv \
+		rtl/regfile.sv rtl/cpu_pipeline.sv sim/mem_delay.sv sim/core_checker.sv sim/tb_core_contract.sv
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_core_contract \
+		-GCYCLE_RESET_VALUE=64\'h00000000fffffff0 -GINSTRET_RESET_VALUE=64\'h00000000fffffffc \
+		-Mdir sim/obj_core_rollover rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv \
+		rtl/regfile.sv rtl/cpu_pipeline.sv sim/mem_delay.sv sim/core_checker.sv sim/tb_core_contract.sv
+	$(PYTHON) tools/test_core_contract.py
 
 test-memory-models: check-verilator
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_memory_models \
@@ -152,7 +169,7 @@ sim: fixtures check-verilator
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_top \
 		-Mdir sim/obj \
 		-Irtl -Irtl/pkg \
-		rtl/pkg/types.sv rtl/regfile.sv rtl/cpu_pipeline.sv \
+		rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv rtl/regfile.sv rtl/cpu_pipeline.sv \
 		sim/pkt_axis_feeder.sv sim/tb_top.sv
 	sim/obj/Vtb_top
 
@@ -161,8 +178,8 @@ test-pipeline: asm check-verilator
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_pipeline \
 		-Mdir sim/obj_pipeline \
 		-Irtl -Irtl/pkg \
-		rtl/pkg/types.sv rtl/regfile.sv rtl/cpu_pipeline.sv \
-		sim/mem_delay.sv sim/tb_pipeline.sv
+		rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv rtl/regfile.sv rtl/cpu_pipeline.sv \
+		sim/mem_delay.sv sim/core_checker.sv sim/tb_pipeline.sv
 	@mkdir -p sim/obj_pipeline
 	@set -eu; for prog in $(ASM_HEX); do \
 	  for seed in $(PIPELINE_SEEDS); do \
@@ -170,7 +187,7 @@ test-pipeline: asm check-verilator
 	    sim/obj_pipeline/Vtb_pipeline +PROG=$$prog +SEED=$$seed +TRACE=sim/obj_pipeline/dut.csv +TIMEOUT=$(PIPELINE_TIMEOUT); \
 	    $(PYTHON) tools/rv32i_iss.py --mem $$prog --pkt tests/fixtures/add_order.bin \
 	      --pkt tests/fixtures/add_order2.bin --trace sim/obj_pipeline/iss.csv --max-inst 2000 \
-	      --compare sim/obj_pipeline/dut.csv || exit 1; \
+	      --csr-events sim/obj_pipeline/csr.csv --compare sim/obj_pipeline/dut.csv || exit 1; \
 	  done; \
 	done
 	@echo "PASS test-pipeline"
@@ -207,7 +224,7 @@ test-integration: asm check-verilator check-cache
 		-Irtl -Irtl/pkg -Irtl/memory \
 		$(PKG_SRCS) $(HELPER_SRCS) $(SRAM_SRCS) $(CACHE_SRCS) \
 		$(PIPE_SRCS) $(MEM_SRCS) \
-		sim/dram_model.sv sim/tb_cache_integration.sv
+		sim/dram_model.sv sim/core_checker.sv sim/tb_cache_integration.sv
 	@mkdir -p sim/obj_integration
 	@set -eu; for prog in $(ASM_HEX); do \
 	  for seed in $(INTEGRATION_SEEDS); do \
@@ -216,16 +233,16 @@ test-integration: asm check-verilator check-cache
 	      +TRACE=sim/obj_integration/dut.csv +TIMEOUT=$(INTEGRATION_TIMEOUT); \
 	    $(PYTHON) tools/rv32i_iss.py --mem $$prog --pkt tests/fixtures/add_order.bin \
 	      --pkt tests/fixtures/add_order2.bin --trace sim/obj_integration/iss.csv --max-inst 5000 \
-	      --compare sim/obj_integration/dut.csv || exit 1; \
+	      --csr-events sim/obj_integration/csr.csv --compare sim/obj_integration/dut.csv || exit 1; \
 	  done; \
 	done
 	@echo "PASS test-integration"
 
-test: test-build test-contract test-memory-models sim test-pipeline test-icache test-dcache test-integration
+test: test-build test-contract test-memory-models test-core-contract lint-core sim test-pipeline test-icache test-dcache test-integration
 	@echo "PASS all NettSend tests"
 
 clean:
 	rm -f sw/tick_host sw/tick.elf sw/tick.bin sw/tick_pkt.elf
 	rm -f tests/asm/*.hex
 	rm -rf sim/obj sim/obj_pipeline sim/obj_icache sim/obj_dcache sim/obj_integration \
-		sim/obj_contract sim/obj_memory_models
+		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover
