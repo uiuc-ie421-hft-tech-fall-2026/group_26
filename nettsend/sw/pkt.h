@@ -6,9 +6,8 @@
 #include "frame_data.h"
 
 /*
- * Packet-window helpers. The host and the memory-load baseline read
- * frame_bytes. SPOT_PKT_ISA assembles custom-0 opcodes and is not run
- * on the host.
+ * Packet-window helpers. Host and memory-load baseline index a frame
+ * image. SPOT_PKT_ISA assembles custom-0 opcodes (not run on the host).
  *
  *   funct3 0 PKT.LB, 1 PKT.LH, 2 PKT.LW, 3 PKT.VALID, 4 PKT.LEN, 5 PKT.POP
  */
@@ -57,22 +56,30 @@ static inline void pkt_pop(void)
 
 #else
 
+/* Memory path: set current_frame before parsing each message. */
+static const uint8_t *current_frame = frame_bytes;
+
+static inline void pkt_set_frame(const uint8_t *frame)
+{
+    current_frame = frame;
+}
+
 static inline uint32_t pkt_lb(uint32_t offset)
 {
-    return frame_bytes[offset];
+    return current_frame[offset];
 }
 
 static inline uint32_t pkt_lh(uint32_t offset)
 {
-    return ((uint32_t)frame_bytes[offset] << 8) | frame_bytes[offset + 1];
+    return ((uint32_t)current_frame[offset] << 8) | current_frame[offset + 1];
 }
 
 static inline uint32_t pkt_lw(uint32_t offset)
 {
-    return ((uint32_t)frame_bytes[offset] << 24) |
-           ((uint32_t)frame_bytes[offset + 1] << 16) |
-           ((uint32_t)frame_bytes[offset + 2] << 8) |
-           frame_bytes[offset + 3];
+    return ((uint32_t)current_frame[offset] << 24) |
+           ((uint32_t)current_frame[offset + 1] << 16) |
+           ((uint32_t)current_frame[offset + 2] << 8) |
+           current_frame[offset + 3];
 }
 
 static inline uint32_t pkt_valid(void)

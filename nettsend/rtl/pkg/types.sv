@@ -37,7 +37,8 @@ typedef enum logic [6:0] {
     op_b_store     = 7'b0100011, // store (S type)
     op_b_imm       = 7'b0010011, // arith ops with register/immediate operands (I type)
     op_b_reg       = 7'b0110011, // arith ops with register operands (R type)
-    op_b_pkt       = 7'b0001011  // packet window, custom-0
+    op_b_pkt       = 7'b0001011, // packet window, custom-0
+    op_b_system    = 7'b1110011  // SYSTEM / CSR
 } rv32i_opcode;
 
 typedef enum logic [2:0] {

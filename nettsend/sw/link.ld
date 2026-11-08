@@ -3,7 +3,8 @@ ENTRY(_start)
 
 MEMORY
 {
-    ram (rwx) : ORIGIN = 0xaaaaa000, LENGTH = 64K
+    ram (rwx) : ORIGIN = 0xaaaaa000, LENGTH = 56K
+    mailbox (rw) : ORIGIN = 0xaaaae000, LENGTH = 8K
 }
 
 SECTIONS
@@ -30,4 +31,10 @@ SECTIONS
 
     . = ALIGN(16);
     _stack_top = ORIGIN(ram) + LENGTH(ram);
+
+    .mailbox : {
+        _mailbox_start = .;
+        *(.mailbox*)
+        _mailbox_end = .;
+    } > mailbox
 }

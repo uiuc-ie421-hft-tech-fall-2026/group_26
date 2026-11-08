@@ -3,6 +3,8 @@ sw/tick_host
 sw/tick.elf
 sw/tick.bin
 sw/tick_pkt.elf
+sw/tick.hex
+sw/tick_pkt.hex
 
 # Verilator build dirs and sim traces
 sim/obj/

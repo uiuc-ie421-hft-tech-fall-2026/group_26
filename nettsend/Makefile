@@ -1,6 +1,6 @@
 # NettSend host + RTL build
 ROOT := $(abspath .)
-OOO  := $(abspath ../OOO_core/mp_ooo)
+OOO  := $(abspath ../archive/OOO_core/mp_ooo)
 
 LLVM_PREFIX ?= $(shell if [ -x /opt/homebrew/opt/llvm/bin/clang ]; then echo /opt/homebrew/opt/llvm; \
 	elif [ -x /usr/local/opt/llvm/bin/clang ]; then echo /usr/local/opt/llvm; fi)
@@ -76,7 +76,7 @@ ASM_SRC := $(wildcard tests/asm/*.s)
 ASM_HEX := $(ASM_SRC:.s=.hex)
 
 .PHONY: all tools fixtures check host riscv asm sim \
-	test-pipeline test-icache test-dcache test-integration test clean
+	test-pipeline test-icache test-dcache test-integration bench test clean
 
 all: tools fixtures host riscv asm sim
 
@@ -107,6 +107,10 @@ sw/tick_pkt.elf: sw/tick.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h
 	$(CC) $(RV_CFLAGS) -DSPOT_PKT_ISA $(RV_LDFLAGS) sw/start.S sw/tick.c -o $@
 sw/tick.bin: sw/tick.elf
 	$(OBJCOPY) -O binary $< $@
+sw/tick.hex: sw/tick.elf tools/elf2hex.py
+	$(PYTHON) tools/elf2hex.py $< -o $@
+sw/tick_pkt.hex: sw/tick_pkt.elf tools/elf2hex.py
+	$(PYTHON) tools/elf2hex.py $< -o $@
 
 asm: $(ASM_HEX)
 tests/asm/%.hex: tests/asm/%.s tools/asm2hex.py
@@ -191,10 +195,44 @@ test-integration: asm
 	done
 	@echo "PASS test-integration"
 
-test: sim test-pipeline test-icache test-dcache test-integration
+# ---- Three-layer latency bench ----
+bench: fixtures riscv sw/tick.hex sw/tick_pkt.hex host
+	@if ! command -v $(VERILATOR) >/dev/null 2>&1; then echo "verilator missing"; exit 1; fi
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_bench \
+		-Mdir sim/obj_bench \
+		-Irtl -Irtl/pkg -Irtl/memory \
+		$(PKG_SRCS) $(HELPER_SRCS) $(SRAM_SRCS) $(CACHE_SRCS) \
+		$(PIPE_SRCS) $(MEM_SRCS) \
+		sim/dram_model.sv sim/pkt_axis_feeder.sv sim/tb_bench.sv
+	@mkdir -p sim/obj_bench
+	@./sw/tick_host > sim/obj_bench/host.txt
+	@for seed in 1 2 3 5 7 11 13 17 19 23; do \
+	  echo "== bench tick.elf (loads) seed=$$seed =="; \
+	  sim/obj_bench/Vtb_bench +PROG=sw/tick.hex +SEED=$$seed +USE_PKT=0 \
+	    +STATS=sim/obj_bench/stats_l2_$$seed.csv +TRACE=sim/obj_bench/dut_l2.csv \
+	    +TIMEOUT=500000 || exit 1; \
+	  echo "== bench tick_pkt.elf seed=$$seed =="; \
+	  sim/obj_bench/Vtb_bench +PROG=sw/tick_pkt.hex +SEED=$$seed +USE_PKT=1 \
+	    +FRAMES=tests/fixtures/frames.bin \
+	    +STATS=sim/obj_bench/stats_l3_$$seed.csv +TRACE=sim/obj_bench/dut_l3.csv \
+	    +TIMEOUT=500000 || exit 1; \
+	done
+	$(PYTHON) tools/rv32i_iss.py --mem sw/tick.hex --base 0xaaaaa000 --max-inst 50000 \
+	  --trace sim/obj_bench/iss_l2.csv --compare sim/obj_bench/dut_l2.csv
+	$(PYTHON) tools/rv32i_iss.py --mem sw/tick_pkt.hex --base 0xaaaaa000 \
+	  --frames tests/fixtures/frames.bin --max-inst 50000 \
+	  --trace sim/obj_bench/iss_l3.csv --compare sim/obj_bench/dut_l3.csv
+	$(PYTHON) tools/latency_report.py \
+	  --host sim/obj_bench/host.txt \
+	  --l2 'sim/obj_bench/stats_l2_*.csv' \
+	  --l3 'sim/obj_bench/stats_l3_*.csv' \
+	  --out docs/latency_results.md
+	@echo "PASS bench"
+
+test: sim test-pipeline test-icache test-dcache test-integration bench
 	@echo "PASS all NettSend tests"
 
 clean:
-	rm -f sw/tick_host sw/tick.elf sw/tick.bin sw/tick_pkt.elf
+	rm -f sw/tick_host sw/tick.elf sw/tick.bin sw/tick_pkt.elf sw/tick.hex sw/tick_pkt.hex
 	rm -f tests/asm/*.hex
-	rm -rf sim/obj sim/obj_pipeline sim/obj_icache sim/obj_dcache sim/obj_integration
+	rm -rf sim/obj sim/obj_pipeline sim/obj_icache sim/obj_dcache sim/obj_integration sim/obj_bench
