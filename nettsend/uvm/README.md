@@ -9,8 +9,9 @@ drive it would create an unverifiable environment.
 
 1. **Observation foundation (implemented):** a DUT interface, retirement
    transaction, passive retirement monitor, and order/effect scoreboard.
-2. **Memory agents:** instruction and data responders with constrained delay,
-   error injection, reset cancellation, and a byte-addressed reference memory.
+2. **Memory agents (implemented):** instruction and data responders with
+   constrained delay, error injection, reset cancellation, and byte-addressed
+   reference memory.
 3. **Reference model:** connect the existing `tools/rv32i_iss.py` behavior (or
    a SystemVerilog predictor) to the scoreboard for retire/register/memory/fault
    comparison.
@@ -32,7 +33,30 @@ assign vif.trace_order = trace.order;
 uvm_config_db#(virtual ns_cpu_if)::set(null, "uvm_test_top.env*", "vif", vif);
 ```
 
-The environment is passive in this slice: existing `mem_delay`/packet fixtures
-may continue to drive response-side signals. It needs a simulator with UVM;
-the repository's current Verilator targets do not bundle UVM, so no Makefile
-target is added yet. This keeps the established regression unchanged.
+Part 1's retirement monitor is passive. With Part 2 enabled, the memory agents
+own the instruction/data response signals; do not also connect `mem_delay`.
+The packet fixture may still drive the legacy packet-window inputs. A simulator
+with UVM is required; the repository's current Verilator targets do not bundle
+it, so no Makefile target is added yet. This keeps the established regression
+unchanged.
+
+## Part 2: memory responders
+
+`ns_cpu_env` now constructs active `imem_agent` and `dmem_agent`. Do not also
+connect `mem_delay` to the same response signals. Configure each agent before
+`run_test`; both use the `cfg` configuration key relative to their instance.
+
+```systemverilog
+ns_memory_cfg imem_cfg = ns_memory_cfg::type_id::create("imem_cfg");
+ns_memory_cfg dmem_cfg = ns_memory_cfg::type_id::create("dmem_cfg");
+imem_cfg.min_latency = 0; imem_cfg.max_latency = 6;
+dmem_cfg.min_latency = 0; dmem_cfg.max_latency = 13;
+uvm_config_db#(ns_memory_cfg)::set(null, "uvm_test_top.env.imem_agent", "cfg", imem_cfg);
+uvm_config_db#(ns_memory_cfg)::set(null, "uvm_test_top.env.dmem_agent", "cfg", dmem_cfg);
+```
+
+Preload a program or data from a test using `env.imem_agent.write_word()` and
+`env.dmem_agent.write_word()`. Agents return little-endian aligned words,
+honor byte write strobes, emit exactly one response for a captured request, and
+never modify a store when `inject_error` selects its address. Reset discards a
+pending request and suppresses any response, while preserving memory contents.

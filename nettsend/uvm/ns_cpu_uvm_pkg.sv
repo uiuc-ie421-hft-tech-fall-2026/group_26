@@ -118,15 +118,168 @@ package ns_cpu_uvm_pkg;
         endfunction
     endclass
 
+    // Configuration deliberately models the response protocol rather than a
+    // cache: one request is held by the core until one response arrives.
+    class ns_memory_cfg extends uvm_object;
+        rand int unsigned min_latency = 0;
+        rand int unsigned max_latency = 8;
+        bit inject_error = 0;
+        logic [31:0] error_address = '0;
+        logic [31:0] error_mask = 32'hffff_ffff;
+        int unsigned seed = 1;
+        constraint valid_latency { min_latency <= max_latency; }
+        `uvm_object_utils_begin(ns_memory_cfg)
+            `uvm_field_int(min_latency, UVM_DEFAULT)
+            `uvm_field_int(max_latency, UVM_DEFAULT)
+            `uvm_field_int(inject_error, UVM_DEFAULT)
+            `uvm_field_int(error_address, UVM_DEFAULT)
+            `uvm_field_int(error_mask, UVM_DEFAULT)
+            `uvm_field_int(seed, UVM_DEFAULT)
+        `uvm_object_utils_end
+        function new(string name = "ns_memory_cfg"); super.new(name); endfunction
+    endclass
+
+    // Active responder for either of the current simple request/response ports.
+    // Its byte-addressed store is public so a test can preload instructions and
+    // data without relying on a simulator-specific memory backdoor.
+    class ns_memory_agent extends uvm_component;
+        `uvm_component_utils(ns_memory_agent)
+        virtual ns_cpu_if vif;
+        ns_memory_cfg cfg;
+        bit is_imem;
+        protected byte unsigned memory[longint unsigned];
+        protected bit pending;
+        protected logic [31:0] pending_addr, pending_wdata;
+        protected logic [3:0] pending_rmask, pending_wmask;
+        protected int unsigned cycles_left, rng;
+
+        function new(string name, uvm_component parent);
+            super.new(name, parent);
+        endfunction
+        function void build_phase(uvm_phase phase);
+            super.build_phase(phase);
+            if (!uvm_config_db#(virtual ns_cpu_if)::get(this, "", "vif", vif))
+                `uvm_fatal("NOVIF", "ns_cpu_if was not configured")
+            if (!uvm_config_db#(ns_memory_cfg)::get(this, "", "cfg", cfg))
+                cfg = ns_memory_cfg::type_id::create("cfg");
+            if (cfg.min_latency > cfg.max_latency)
+                `uvm_fatal("MEM_CFG", "min_latency must not exceed max_latency")
+        endfunction
+
+        function void write_byte(logic [31:0] address, byte unsigned value);
+            memory[longint unsigned'(address)] = value;
+        endfunction
+        function byte unsigned read_byte(logic [31:0] address);
+            if (memory.exists(longint unsigned'(address)))
+                return memory[longint unsigned'(address)];
+            return '0;
+        endfunction
+        function void write_word(logic [31:0] address, logic [31:0] value,
+                                 logic [3:0] strobe = 4'hf);
+            logic [31:0] base;
+            base = {address[31:2], 2'b00};
+            for (int i = 0; i < 4; i++)
+                if (strobe[i]) write_byte(base + i, value[8*i +: 8]);
+        endfunction
+        function logic [31:0] read_word(logic [31:0] address);
+            logic [31:0] result;
+            logic [31:0] base;
+            base = {address[31:2], 2'b00};
+            for (int i = 0; i < 4; i++) result[8*i +: 8] = read_byte(base + i);
+            return result;
+        endfunction
+        function bit error_for(logic [31:0] address);
+            return cfg.inject_error && ((address & cfg.error_mask) ==
+                                        (cfg.error_address & cfg.error_mask));
+        endfunction
+        function int unsigned next_delay();
+            rng = (rng * 32'd1103515245) + 32'd12345;
+            return cfg.min_latency + (rng % (cfg.max_latency - cfg.min_latency + 1));
+        endfunction
+        task drive_idle();
+            if (is_imem) begin
+                vif.imem_resp = 0; vif.imem_error = 0; vif.imem_rdata = '0;
+            end else begin
+                vif.dmem_resp = 0; vif.dmem_error = 0; vif.dmem_rdata = '0;
+            end
+        endtask
+        task capture_request();
+            if (is_imem) begin
+                pending_addr = vif.imem_addr; pending_rmask = vif.imem_rmask;
+                pending_wmask = '0; pending_wdata = '0;
+            end else begin
+                pending_addr = vif.dmem_addr; pending_rmask = vif.dmem_rmask;
+                pending_wmask = vif.dmem_wmask; pending_wdata = vif.dmem_wdata;
+            end
+            cycles_left = next_delay();
+            pending = 1;
+        endtask
+        task respond();
+            logic error;
+            error = error_for(pending_addr);
+            // A bus-error store has no write effect, per core_contract.md.
+            if (!error && |pending_wmask) write_word(pending_addr, pending_wdata, pending_wmask);
+            if (is_imem) begin
+                vif.imem_rdata = error ? '0 : read_word(pending_addr);
+                vif.imem_error = error; vif.imem_resp = 1;
+            end else begin
+                vif.dmem_rdata = error ? '0 : read_word(pending_addr);
+                vif.dmem_error = error; vif.dmem_resp = 1;
+            end
+            pending = 0;
+        endtask
+        task run_phase(uvm_phase phase);
+            bit request_active;
+            rng = (cfg.seed == 0) ? 1 : cfg.seed;
+            drive_idle();
+            // Drive at negedge, giving the DUT a full half cycle before its
+            // posedge sample and avoiding active-region races with RTL.
+            forever begin
+                @(negedge vif.clk);
+                drive_idle();
+                if (vif.rst) begin
+                    pending = 0;
+                    continue; // reset cancels an accepted request; RAM remains.
+                end
+                if (pending) begin
+                    if (cycles_left == 0) respond();
+                    else cycles_left--;
+                end else begin
+                    request_active = is_imem ? (|vif.imem_rmask) :
+                                      (|vif.dmem_rmask || |vif.dmem_wmask);
+                    if (request_active) capture_request();
+                end
+            end
+        endtask
+    endclass
+
+    class ns_imem_agent extends ns_memory_agent;
+        `uvm_component_utils(ns_imem_agent)
+        function new(string name, uvm_component parent);
+            super.new(name, parent); is_imem = 1;
+        endfunction
+    endclass
+
+    class ns_dmem_agent extends ns_memory_agent;
+        `uvm_component_utils(ns_dmem_agent)
+        function new(string name, uvm_component parent);
+            super.new(name, parent); is_imem = 0;
+        endfunction
+    endclass
+
     class ns_cpu_env extends uvm_env;
         `uvm_component_utils(ns_cpu_env)
         ns_retire_monitor retire_mon;
         ns_in_order_scoreboard scoreboard;
+        ns_imem_agent imem_agent;
+        ns_dmem_agent dmem_agent;
         function new(string name, uvm_component parent); super.new(name, parent); endfunction
         function void build_phase(uvm_phase phase);
             super.build_phase(phase);
             retire_mon = ns_retire_monitor::type_id::create("retire_mon", this);
             scoreboard = ns_in_order_scoreboard::type_id::create("scoreboard", this);
+            imem_agent = ns_imem_agent::type_id::create("imem_agent", this);
+            dmem_agent = ns_dmem_agent::type_id::create("dmem_agent", this);
         endfunction
         function void connect_phase(uvm_phase phase);
             retire_mon.ap.connect(scoreboard.actual_ap);
