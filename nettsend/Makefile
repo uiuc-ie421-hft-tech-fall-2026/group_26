@@ -11,9 +11,13 @@ LLD_PREFIX ?= $(shell if [ -x /opt/homebrew/opt/lld/bin/ld.lld ]; then echo /opt
 ifneq ($(LLVM_PREFIX),)
 CC := $(LLVM_PREFIX)/bin/clang
 OBJCOPY := $(LLVM_PREFIX)/bin/llvm-objcopy
+OBJDUMP := $(LLVM_PREFIX)/bin/llvm-objdump
+NM := $(LLVM_PREFIX)/bin/llvm-nm
 else
 CC := clang
 OBJCOPY := llvm-objcopy
+OBJDUMP := llvm-objdump
+NM := llvm-nm
 endif
 
 ifneq ($(LLD_PREFIX),)
@@ -33,7 +37,20 @@ INTEGRATION_TIMEOUT ?= 100000
 RV_CFLAGS := -O2 -Wall -Wextra -std=c11 --target=riscv32 -march=rv32i_zicsr -mabi=ilp32 \
 	-ffreestanding -fno-builtin -fno-stack-protector -Isw
 RV_LDFLAGS := -nostdlib -nostartfiles --ld-path=$(LD_PATH) -Wl,-T,sw/link.ld
+RV_LDFLAGS_TCM := -nostdlib -nostartfiles --ld-path=$(LD_PATH) -Wl,-T,sw/link_tcm.ld
 HOST_CFLAGS := -O2 -Wall -Wextra -std=c11 -DHOST_BUILD -Isw
+
+# Cache-map regions for elf2hex range checks
+CACHE_REGIONS := \
+	--region ram:0xaaaaa000:0xd000 \
+	--region rx_frames:0xaaaad000:0x1000 \
+	--region mailbox:0xaaaae000:0x1000
+TCM_REGIONS := \
+	--region itcm:0xaaaaa000:0x4000 \
+	--region dtcm:0xaaaae000:0x4000 \
+	--region rx_frames:0xaaab2000:0x1000 \
+	--region mailbox:0xaaab3000:0x400 \
+	--region stack_res:0xaaab3400:0x2c00
 
 # Packages first
 PKG_SRCS := \
@@ -82,8 +99,8 @@ ASM_SRC := $(wildcard tests/asm/*.s)
 ASM_HEX := $(ASM_SRC:.s=.hex)
 
 .PHONY: all tools fixtures check host riscv asm sim check-verilator check-cache \
-	contract contract-check test-contract test-build test-memory-models test-core-contract lint-core \
-	test-pipeline test-icache test-dcache test-integration test clean
+	contract contract-check test-contract test-build test-host test-memory-models test-core-contract lint-core \
+	test-pipeline test-icache test-dcache test-integration bench test clean
 
 all: tools fixtures host riscv asm sim
 
@@ -117,6 +134,9 @@ test-contract: contract-check check-verilator
 
 test-build:
 	$(PYTHON) -m unittest discover -s tests -p 'test_build.py' -v
+
+test-host: fixtures host
+	$(PYTHON) -m unittest discover -s tests -p 'test_tick_host.py' -v
 
 lint-core: contract-check check-verilator
 	$(VERILATOR) --lint-only --timing --assert -Wall \
@@ -152,17 +172,33 @@ host: sw/tick_host
 sw/tick_host: sw/tick.c sw/pkt.h sw/frame_data.h
 	$(HOST_CC) $(HOST_CFLAGS) sw/tick.c -o $@
 
-riscv: sw/tick.elf sw/tick.bin sw/tick_pkt.elf
+riscv: sw/tick.elf sw/tick.bin sw/tick_pkt.elf sw/tick_tcm.elf sw/tick_pkt_tcm.elf \
+	sw/tick.hex sw/tick_pkt.hex sw/tick_tcm.hex
 sw/tick.elf: sw/tick.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h
 	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) sw/start.S sw/tick.c -o $@
+	$(PYTHON) tools/check_disasm.py $@ --objdump $(OBJDUMP) --nm $(NM) --require-rx
 sw/tick_pkt.elf: sw/tick.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h
 	$(CC) $(RV_CFLAGS) -DSPOT_PKT_ISA $(RV_LDFLAGS) sw/start.S sw/tick.c -o $@
+	$(PYTHON) tools/check_disasm.py $@ --objdump $(OBJDUMP) --nm $(NM)
+sw/tick_tcm.elf: sw/tick.c sw/start.S sw/link_tcm.ld sw/pkt.h sw/frame_data.h
+	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS_TCM) sw/start.S sw/tick.c -o $@
+	$(PYTHON) tools/check_disasm.py $@ --objdump $(OBJDUMP) --nm $(NM) --require-rx
+	$(NM) $@ > sw/tick_tcm.map.txt
+sw/tick_pkt_tcm.elf: sw/tick.c sw/start.S sw/link_tcm.ld sw/pkt.h sw/frame_data.h
+	$(CC) $(RV_CFLAGS) -DSPOT_PKT_ISA $(RV_LDFLAGS_TCM) sw/start.S sw/tick.c -o $@
+	$(PYTHON) tools/check_disasm.py $@ --objdump $(OBJDUMP) --nm $(NM)
 sw/tick.bin: sw/tick.elf
 	$(OBJCOPY) -O binary $< $@
-sw/tick.hex: sw/tick.elf tools/elf2hex.py
-	$(PYTHON) tools/elf2hex.py $< -o $@
+sw/tick.hex: sw/tick.elf tools/elf2hex.py tests/fixtures/frames.bin
+	$(PYTHON) tools/elf2hex.py $< -o $@ $(CACHE_REGIONS) \
+		--frames tests/fixtures/frames.bin --rx-addr 0xaaaad000
 sw/tick_pkt.hex: sw/tick_pkt.elf tools/elf2hex.py
-	$(PYTHON) tools/elf2hex.py $< -o $@
+	$(PYTHON) tools/elf2hex.py $< -o $@ $(CACHE_REGIONS)
+sw/tick_tcm.hex: sw/tick_tcm.elf tools/elf2hex.py tests/fixtures/frames.bin
+	$(PYTHON) tools/elf2hex.py $< -o $@ $(TCM_REGIONS) --split \
+		--frames tests/fixtures/frames.bin --rx-addr 0xaaab2000
+sw/tick_pkt_tcm.hex: sw/tick_pkt_tcm.elf tools/elf2hex.py
+	$(PYTHON) tools/elf2hex.py $< -o $@ $(TCM_REGIONS) --split
 
 asm: $(ASM_HEX)
 tests/asm/%.hex: tests/asm/%.s tools/asm2hex.py
@@ -242,11 +278,52 @@ test-integration: asm check-verilator check-cache
 	done
 	@echo "PASS test-integration"
 
-test: test-build test-contract test-memory-models test-core-contract lint-core sim test-pipeline test-icache test-dcache test-integration
+# ---- Three-layer latency bench (cache hierarchy) ----
+bench: fixtures riscv sw/tick.hex sw/tick_pkt.hex host check-verilator check-cache
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_bench \
+		-Mdir sim/obj_bench \
+		-Irtl -Irtl/pkg -Irtl/memory \
+		$(PKG_SRCS) $(HELPER_SRCS) $(SRAM_SRCS) $(CACHE_SRCS) \
+		$(PIPE_SRCS) $(MEM_SRCS) \
+		sim/dram_model.sv sim/pkt_axis_feeder.sv sim/core_checker.sv sim/tb_bench.sv
+	@mkdir -p sim/obj_bench
+	@./sw/tick_host > sim/obj_bench/host.txt
+	@set -eu; for seed in 1 2 3 5 7 11 13 17 19 23; do \
+	  echo "== bench tick.elf (loads) seed=$$seed =="; \
+	  sim/obj_bench/Vtb_bench +PROG=sw/tick.hex +SEED=$$seed +USE_PKT=0 \
+	    +STATS=sim/obj_bench/stats_l2_$$seed.csv +TRACE=sim/obj_bench/dut_l2.csv \
+	    +CSR_EVENTS=sim/obj_bench/csr_l2.csv \
+	    +TIMEOUT=500000; \
+	  echo "== bench tick_pkt.elf seed=$$seed =="; \
+	  sim/obj_bench/Vtb_bench +PROG=sw/tick_pkt.hex +SEED=$$seed +USE_PKT=1 \
+	    +FRAMES=tests/fixtures/frames.bin \
+	    +STATS=sim/obj_bench/stats_l3_$$seed.csv +TRACE=sim/obj_bench/dut_l3.csv \
+	    +CSR_EVENTS=sim/obj_bench/csr_l3.csv \
+	    +TIMEOUT=500000; \
+	done
+	$(PYTHON) tools/rv32i_iss.py --mem sw/tick.hex --base 0xaaaaa000 --max-inst 50000 \
+	  --csr-events sim/obj_bench/csr_l2.csv \
+	  --trace sim/obj_bench/iss_l2.csv --compare sim/obj_bench/dut_l2.csv
+	$(PYTHON) tools/rv32i_iss.py --mem sw/tick_pkt.hex --base 0xaaaaa000 \
+	  --frames tests/fixtures/frames.bin --max-inst 50000 \
+	  --csr-events sim/obj_bench/csr_l3.csv \
+	  --trace sim/obj_bench/iss_l3.csv --compare sim/obj_bench/dut_l3.csv
+	$(PYTHON) tools/latency_report.py \
+	  --host sim/obj_bench/host.txt \
+	  --l2 'sim/obj_bench/stats_l2_*.csv' \
+	  --l3 'sim/obj_bench/stats_l3_*.csv' \
+	  --out docs/latency_results.md
+	@echo "PASS bench"
+
+test: test-build test-host test-contract test-memory-models test-core-contract lint-core sim \
+	test-pipeline test-icache test-dcache test-integration bench
 	@echo "PASS all NettSend tests"
 
 clean:
 	rm -f sw/tick_host sw/tick.elf sw/tick.bin sw/tick_pkt.elf sw/tick.hex sw/tick_pkt.hex
+	rm -f sw/tick_tcm.elf sw/tick_pkt_tcm.elf sw/tick_tcm.hex sw/tick_pkt_tcm.hex
+	rm -f sw/tick_tcm.map.txt sw/tick_tcm_*.hex sw/tick_pkt_tcm_*.hex
 	rm -f tests/asm/*.hex
 	rm -rf sim/obj sim/obj_pipeline sim/obj_icache sim/obj_dcache sim/obj_integration \
-		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover
+		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover \
+		sim/obj_bench

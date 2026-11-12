@@ -5,6 +5,14 @@ sw/tick.bin
 sw/tick_pkt.elf
 sw/tick.hex
 sw/tick_pkt.hex
+sw/tick_tcm.elf
+sw/tick_pkt_tcm.elf
+sw/tick_tcm.hex
+sw/tick_pkt_tcm.hex
+sw/tick_tcm_*.hex
+sw/tick_pkt_tcm_*.hex
+sw/tick_tcm.map.txt
+sw/*.dis
 
 # Verilator build dirs and sim traces
 sim/obj/

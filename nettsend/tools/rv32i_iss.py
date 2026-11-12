@@ -524,6 +524,8 @@ def main() -> int:
     mem = Mem()
     mem.load_hex32(Path(args.mem), int(args.base, 0))
     frames = [Path(p).read_bytes() for p in args.pkt]
+    if args.frames:
+        frames.extend(load_frames_bin(args.frames))
     iss = ISS(mem, PacketWindow(frames), csr_events=csr_events)
     rows = []
     for _ in range(args.max_inst):

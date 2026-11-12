@@ -84,5 +84,40 @@ class BuildTests(unittest.TestCase):
         self.assertIn("set OOO=", result.stdout)
 
 
+class Elf2HexTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        sys.path.insert(0, str(ROOT / "tools"))
+
+    def test_sparse_hex_and_region_check(self):
+        import elf2hex
+
+        # Two disjoint segments
+        mem = {0xAAAAA000: 0x11, 0xAAAAA001: 0x22, 0xAAAAA002: 0x33, 0xAAAAA003: 0x44,
+               0xAAAAD000: 0x55, 0xAAAAD001: 0x66, 0xAAAAD002: 0x77, 0xAAAAD003: 0x88}
+        out = self.root / "out.hex"
+        elf2hex.write_hex_from_mem(out, mem)
+        text = out.read_text()
+        self.assertIn("@aaaaa000", text)
+        self.assertIn("@aaaad000", text)
+        self.assertIn("44332211", text)
+
+        regions = [("ram", 0xAAAAA000, 0xD000), ("rx", 0xAAAAD000, 0x1000)]
+        elf2hex.check_regions([(0xAAAAA000, b"\x00" * 4)], regions)
+        with self.assertRaises(SystemExit):
+            elf2hex.check_regions([(0xAB000000, b"\x00" * 4)], regions)
+
+    def test_frames_blob_prefix(self):
+        import elf2hex
+        import struct
+
+        frames = struct.pack("<H", 2) + b"AB" + struct.pack("<H", 3) + b"CDE"
+        blob = elf2hex.build_rx_blob(frames)
+        self.assertEqual(blob[:4], struct.pack("<I", 2))
+        self.assertEqual(blob[4:], frames)
+
+
 if __name__ == "__main__":
     unittest.main()

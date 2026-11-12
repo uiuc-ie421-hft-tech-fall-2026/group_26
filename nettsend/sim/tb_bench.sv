@@ -1,7 +1,13 @@
 // Full-system bench: cpu + caches + multi-frame feeder + mailbox snoop.
 module tb_bench;
+    import rv32i_types::*;
+
     localparam logic [31:0] MAILBOX_BASE = 32'haaaae000;
     localparam logic [31:0] MAGIC = 32'h4e534d42; // NSMB
+
+    // Mailbox layout (must match sw/tick.c Mailbox). Header is 40 bytes;
+    // per_msg[i] is cycles+instret at MBOX_PER_MSG + i*8.
+    localparam int MBOX_PER_MSG = 40;
 
     logic clk, rst;
     logic [31:0] dram_addr, dram_raddr;
@@ -11,6 +17,13 @@ module tb_bench;
     logic        pkt_valid, pkt_pop;
     logic [15:0] pkt_len, pkt_addr;
     logic [31:0] pkt_rdata;
+
+    logic        halted;
+    logic [2:0]  fault_code;
+    logic [31:0] fault_pc, fault_inst, fault_value;
+    logic [63:0] cycle_count_dut, instret_count_dut;
+    core_trace_t  trace;
+    core_events_t events;
 
     logic [7:0]  axis_tdata;
     logic        axis_tvalid, axis_tlast, axis_tready;
@@ -25,13 +38,11 @@ module tb_bench;
     int timeout_cycles;
     int use_pkt; // 1 = stream frames via AXIS (layer 3)
 
-    // Mailbox mirror (byte-accurate via store snoops)
     logic [7:0] mbox [0:8191];
     bit         mbox_magic_seen;
     int         commits;
     int         pops_seen;
 
-    // Beat-to-pop timing (layer 3)
     longint     beat_cycle [0:63];
     longint     pop_cycle  [0:63];
     int         frame_idx_in;
@@ -51,7 +62,11 @@ module tb_bench;
         .dram_wdata(dram_wdata), .dram_ready(dram_ready),
         .dram_raddr(dram_raddr), .dram_rdata(dram_rdata), .dram_rvalid(dram_rvalid),
         .pkt_valid(pkt_valid), .pkt_len(pkt_len), .pkt_pop(pkt_pop),
-        .pkt_addr(pkt_addr), .pkt_rdata(pkt_rdata)
+        .pkt_addr(pkt_addr), .pkt_rdata(pkt_rdata),
+        .halted(halted), .fault_code(fault_code),
+        .fault_pc(fault_pc), .fault_inst(fault_inst), .fault_value(fault_value),
+        .cycle_count(cycle_count_dut), .instret_count(instret_count_dut),
+        .trace(trace), .events(events)
     );
 
     dram_model dram (
@@ -71,27 +86,32 @@ module tb_bench;
         .dbg_addr(dbg_addr), .dbg_byte(dbg_byte)
     );
 
-    // Snoop committed stores into mailbox
+    core_checker #(.CSR_PATH("sim/obj_bench/csr.csv")) checker_i (
+        .clk(clk), .rst(rst), .halted(halted),
+        .cycle_count(cycle_count_dut), .instret_count(instret_count_dut),
+        .trace(trace), .events(events)
+    );
+
+    // Snoop committed stores into mailbox via retirement trace.
     always_ff @(posedge clk) begin
         if (rst) begin
             mbox_magic_seen <= 0;
             pops_seen <= 0;
         end else begin
-            if (dut.cpu_pipeline_i.commit &&
-                |dut.cpu_pipeline_i.monitor_mem_wmask &&
-                (dut.cpu_pipeline_i.monitor_mem_addr >= MAILBOX_BASE) &&
-                (dut.cpu_pipeline_i.monitor_mem_addr < MAILBOX_BASE + 32'h2000)) begin
+            if (trace.valid && |trace.mem_wmask &&
+                (trace.mem_addr >= MAILBOX_BASE) &&
+                (trace.mem_addr < MAILBOX_BASE + 32'h2000)) begin
                 for (int b = 0; b < 4; b++) begin
-                    if (dut.cpu_pipeline_i.monitor_mem_wmask[b]) begin
+                    if (trace.mem_wmask[b]) begin
                         int off;
-                        off = dut.cpu_pipeline_i.monitor_mem_addr - MAILBOX_BASE + b;
+                        off = trace.mem_addr - MAILBOX_BASE + b;
                         if (off >= 0 && off < 8192)
-                            mbox[off] <= dut.cpu_pipeline_i.monitor_mem_wdata[8*b +: 8];
+                            mbox[off] <= trace.mem_write_data[8*b +: 8];
                     end
                 end
-                if (dut.cpu_pipeline_i.monitor_mem_addr == MAILBOX_BASE &&
-                    dut.cpu_pipeline_i.monitor_mem_wmask == 4'hf &&
-                    dut.cpu_pipeline_i.monitor_mem_wdata == MAGIC)
+                if (trace.mem_addr == MAILBOX_BASE &&
+                    trace.mem_wmask == 4'hf &&
+                    trace.mem_write_data == MAGIC)
                     mbox_magic_seen <= 1;
             end
             if (pkt_pop && pkt_valid) begin
@@ -106,7 +126,6 @@ module tb_bench;
         return {mbox[off+3], mbox[off+2], mbox[off+1], mbox[off]};
     endfunction
 
-    // Stream frames.bin onto AXIS
     task automatic drive_frames(input string path);
         int fd, rc;
         logic [7:0] lo, hi, b;
@@ -185,23 +204,24 @@ module tb_bench;
         done = 0;
         for (int c = 0; c < timeout_cycles && !done; c++) begin
             @(posedge clk);
-            if (dut.cpu_pipeline_i.commit) begin
+            if (halted)
+                $fatal(1, "bench unexpected fault code=%0d pc=%h inst=%h value=%h",
+                    fault_code, fault_pc, fault_inst, fault_value);
+            if (trace.valid) begin
                 $fwrite(fd_trace, "%0d,%08x,%08x,%0d,%08x,%08x,%x,%x,%08x,%08x,%0d\n",
-                    dut.cpu_pipeline_i.monitor_order,
-                    dut.cpu_pipeline_i.monitor_pc_rdata,
-                    dut.cpu_pipeline_i.monitor_inst,
-                    dut.cpu_pipeline_i.monitor_regf_we ? dut.cpu_pipeline_i.monitor_rd_addr : 0,
-                    dut.cpu_pipeline_i.monitor_regf_we ? dut.cpu_pipeline_i.monitor_rd_wdata : 0,
-                    dut.cpu_pipeline_i.monitor_mem_addr,
-                    dut.cpu_pipeline_i.monitor_mem_rmask,
-                    dut.cpu_pipeline_i.monitor_mem_wmask,
-                    dut.cpu_pipeline_i.monitor_mem_wdata,
-                    dut.cpu_pipeline_i.monitor_mem_rdata,
-                    (dut.cpu_pipeline_i.monitor_inst[6:0] == 7'b0001011 &&
-                     dut.cpu_pipeline_i.monitor_inst[14:12] == 3'b101) ? 1 : 0);
+                    trace.order,
+                    trace.pc,
+                    trace.inst,
+                    trace.reg_write ? trace.rd : 0,
+                    trace.reg_write ? trace.rd_data : 0,
+                    trace.mem_addr,
+                    trace.mem_rmask,
+                    trace.mem_wmask,
+                    trace.mem_write_data,
+                    trace.mem_read_data,
+                    trace.pkt_pop ? 1 : 0);
                 commits++;
-                if (dut.cpu_pipeline_i.monitor_inst == 32'h0000006f) begin
-                    // Wait a few cycles for final mailbox stores
+                if (trace.inst == 32'h0000006f) begin
                     repeat (20) @(posedge clk);
                     done = 1;
                 end
@@ -212,7 +232,7 @@ module tb_bench;
         if (!done)
             $fatal(1, "bench timeout commits=%0d", commits);
 
-        fc = mbox_u32(4);
+        fc = int'(mbox_u32(4));
         if (mbox_u32(0) != MAGIC)
             $fatal(1, "mailbox magic missing: %08x", mbox_u32(0));
         if (fc == 0 || fc > 64)
@@ -227,7 +247,7 @@ module tb_bench;
             if (use_pkt && i < frame_idx_pop)
                 b2p = pop_cycle[i] - beat_cycle[i];
             $fwrite(fd_stats, "%0d,%0d,%0d,%0d\n",
-                i, mbox_u32(24 + i*8), mbox_u32(24 + i*8 + 4), b2p);
+                i, mbox_u32(MBOX_PER_MSG + i*8), mbox_u32(MBOX_PER_MSG + i*8 + 4), b2p);
         end
         $fwrite(fd_stats, "# best_bid %0d best_ask %0d total_cycles %0d total_instret %0d\n",
             mbox_u32(8), mbox_u32(12), mbox_u32(16), mbox_u32(20));

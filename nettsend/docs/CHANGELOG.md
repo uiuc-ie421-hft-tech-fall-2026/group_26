@@ -2,6 +2,60 @@
 
 Newest entry first. Read this before rebasing onto `cpu_pipeline.sv`, `cpu.sv`, `pkt_axis_feeder.sv`, or `build_frame.py`.
 
+## Chunk 2 software half + bench restore
+
+### What changed
+
+- **Bench restore:** `sim/tb_bench.sv` reconnects every `cpu` port (`halted`, `fault_*`, counters, `trace`, `events`), snoops the mailbox from `trace`, dumps commit CSV from `trace.valid`, and includes `core_checker` CSR event logs. `make bench` is back in `make test`.
+- **Book semantics:** empty bid → 0; empty ask → 0 + flag; spread only when both sides present; `dropped` / `missing_deletes` counters; `overhead_cycles` from back-to-back `rdcycle`; `LEVELS=16`; mailbox header is 40 bytes then `per_msg[MAX_FRAMES]`.
+- **Runtime frames:** `frame_data.h` is constants only. Loader fills `.rx_frames` (`u32` count + `frames.bin`). `pkt.h` walks it with `pkt_next_frame`. Host `fopen`s `frames.bin`.
+- **Host oracle:** named edge sequences under `tests/fixtures/edges/`; `tests/test_tick_host.py` / `make test-host`.
+- **TCM map:** `sw/link_tcm.ld`, `tick_tcm.elf` / `tick_pkt_tcm.elf`, `sw/tick_tcm.map.txt`, completion magic rewrite in `start.S`.
+- **elf2hex:** sparse multi-`@` output, BSS `p_memsz`, `--region`, `--split`, `--frames` / `--rx-addr`; unit tests in `test_build.py`. Disassembly gate via `tools/check_disasm.py`.
+
+### Interface or contract changes
+
+| Item | Detail |
+| ---- | ------ |
+| Cache map | ram 52K + `.rx_frames` `@0xaaaad000` + mailbox `@0xaaaae000` |
+| TCM map | I 16K `@0xaaaaa000`; D from `@0xaaaae000`; rx `@0xaaab2000`; mailbox `@0xaaab3000`; stack top `@0xaaab6000` |
+| Mailbox | New `flags` / `dropped` / `missing_deletes` / `overhead_cycles`; `per_msg` at offset 40 |
+| Fixture header | No `all_frame_bytes`; runtime load only |
+
+### How to verify
+
+```bash
+cd nettsend
+make fixtures host test-host
+make riscv                # includes tick_tcm.* and disasm gate
+make bench                # → docs/latency_results.md, PASS bench
+make test
+```
+
+### Ethan handoff
+
+```bash
+make sw/tick_tcm.hex
+# Load sw/tick_tcm_itcm.hex + sw/tick_tcm_dtcm.hex + sw/tick_tcm_rx_frames.hex
+# (or the merged sw/tick_tcm.hex). Symbols in sw/tick_tcm.map.txt:
+#   _start, _rx_frames_start, _mailbox_start, _stack_top
+```
+
+### Known limits
+
+- TCM RTL / `test-elf` testbench are still Ethan's chunk 2.
+- Beat-to-pop still includes AXIS queueing when the feeder is filled ahead of the CPU.
+- Bare RV32I: no soft-div; do not add `/` on the device path.
+
+### Who is affected
+
+- **Ethan:** consume `tick_tcm.hex` / `--split` outputs and `tick_tcm.map.txt` for `test-elf`. Do not reintroduce compiled-in frame tables.
+- **Daniel:** bench now uses `trace` + `core_checker`; UVM remains independent.
+- **Constantine:** `build_frame.py` emits edge bins; `--check` rejects embedded frame bytes in the header.
+- **Sreeram:** owns scoreboard, loader, and these docs.
+
+---
+
 ## Three-layer latency scoreboard
 
 ### What changed

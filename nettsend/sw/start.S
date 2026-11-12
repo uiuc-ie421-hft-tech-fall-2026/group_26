@@ -11,5 +11,9 @@ _start:
     j 1b
 2:
     call main
+    /* Completion marker: rewrite mailbox magic so the TB can rely on it. */
+    la t0, _mailbox_start
+    li t1, 0x4e534d42
+    sw t1, 0(t0)
 3:
     j 3b
