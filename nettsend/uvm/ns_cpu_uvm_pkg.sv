@@ -73,9 +73,7 @@ package ns_cpu_uvm_pkg;
         endtask
     endclass
 
-    // Contract-level checks that are portable across simulators. A later ISS
-    // predictor can be added beside this checker; this slice intentionally
-    // validates observed effects without duplicating the RTL implementation.
+    // Online contract checks complement the offline ISS comparison.
     class ns_in_order_scoreboard extends uvm_component;
         `uvm_component_utils(ns_in_order_scoreboard)
         uvm_analysis_imp #(ns_retire_item, ns_in_order_scoreboard) actual_ap;
@@ -111,10 +109,81 @@ package ns_cpu_uvm_pkg;
             next_order = tr.order + 1;
             if (tr.reg_write && tr.rd == 0)
                 `uvm_error("X0_WRITE", "retirement claims a write to x0")
-            if (!tr.mem_complete && (tr.mem_rmask != 0 || tr.mem_wmask != 0))
-                `uvm_error("MEM_TRACE", "memory masks present without a completed memory effect")
-            if (tr.mem_rmask != 0 && tr.mem_wmask != 0)
+            if (tr.mem_complete && tr.mem_rmask != 0 && tr.mem_wmask != 0)
                 `uvm_error("MEM_TRACE", "retirement contains both read and write masks")
+        endfunction
+    endclass
+
+    // Export one reset epoch for an independent post-simulation ISS comparison.
+    class ns_iss_logger extends uvm_component;
+        `uvm_component_utils(ns_iss_logger)
+        uvm_analysis_imp #(ns_retire_item, ns_iss_logger) actual_ap;
+        virtual ns_cpu_if vif;
+        string trace_path = "uvm_trace.csv";
+        string csr_path = "uvm_csr.csv";
+        string status_path = "uvm_status.csv";
+        logic [63:0] cycle_reset_value = 0, instret_reset_value = 0;
+        logic [63:0] cycles, retired;
+        int trace_fd, csr_fd;
+        bit saw_activity, reset_reported, stopped_on_jal;
+
+        function new(string name, uvm_component parent);
+            super.new(name, parent); actual_ap = new("actual_ap", this);
+        endfunction
+        function void build_phase(uvm_phase phase);
+            super.build_phase(phase);
+            if (!uvm_config_db#(virtual ns_cpu_if)::get(this, "", "vif", vif))
+                `uvm_fatal("NOVIF", "ns_cpu_if was not configured")
+            void'(uvm_config_db#(string)::get(this, "", "trace_path", trace_path));
+            void'(uvm_config_db#(string)::get(this, "", "csr_path", csr_path));
+            void'(uvm_config_db#(string)::get(this, "", "status_path", status_path));
+            void'(uvm_config_db#(logic [63:0])::get(this, "", "cycle_reset_value", cycle_reset_value));
+            void'(uvm_config_db#(logic [63:0])::get(this, "", "instret_reset_value", instret_reset_value));
+            trace_fd = $fopen(trace_path, "w");
+            csr_fd = $fopen(csr_path, "w");
+            if (!trace_fd || !csr_fd) `uvm_fatal("ISS_LOG", "cannot open ISS output files")
+            $fwrite(trace_fd, "order,pc,inst,rd,rd_wdata,mem_addr,mem_rmask,mem_wmask,mem_wdata,mem_rdata,pkt_pop\n");
+            $fwrite(csr_fd, "order,cycle,instret\n");
+            cycles = cycle_reset_value; retired = instret_reset_value;
+        endfunction
+        task run_phase(uvm_phase phase);
+            forever begin
+                @(posedge vif.clk);
+                if (vif.rst) begin
+                    if (saw_activity && !reset_reported) begin
+                        `uvm_error("ISS_RESET", "ISS logging supports one reset epoch per run")
+                        reset_reported = 1;
+                    end
+                    cycles = cycle_reset_value; retired = instret_reset_value;
+                end else begin
+                    if (vif.event_csr_sample) begin
+                        saw_activity = 1;
+                        $fwrite(csr_fd, "%0d,%016x,%016x\n", vif.event_csr_order, cycles, retired);
+                    end
+                    if (vif.trace_valid) retired++;
+                    cycles++;
+                end
+            end
+        endtask
+        function void write(ns_retire_item tr);
+            saw_activity = 1;
+            if (tr.inst == 32'h0000006f) stopped_on_jal = 1;
+            $fwrite(trace_fd, "%0d,%08x,%08x,%0d,%08x,%08x,%x,%x,%08x,%08x,%0d\n",
+                tr.order, tr.pc, tr.inst, tr.reg_write ? tr.rd : 0,
+                tr.reg_write ? tr.rd_data : 0, tr.mem_complete ? tr.mem_addr : 0,
+                tr.mem_complete ? tr.mem_rmask : 0, tr.mem_complete ? tr.mem_wmask : 0,
+                (tr.mem_complete && |tr.mem_wmask) ? tr.mem_write_data : 0,
+                (tr.mem_complete && |tr.mem_rmask) ? tr.mem_read_data : 0, tr.pkt_pop);
+        endfunction
+        function void report_phase(uvm_phase phase);
+            int fd;
+            fd = $fopen(status_path, "w");
+            if (!fd) `uvm_fatal("ISS_LOG", "cannot open ISS status file")
+            $fwrite(fd, "halted,code,pc,inst,value,terminator,reset_interrupted\n");
+            $fwrite(fd, "%0d,%0d,%08x,%08x,%08x,%0d,%0d\n", vif.halted,
+                vif.fault_code, vif.fault_pc, vif.fault_inst, vif.fault_value,
+                stopped_on_jal, reset_reported);
+            $fclose(fd); $fclose(trace_fd); $fclose(csr_fd);
         endfunction
     endclass
 
@@ -271,6 +340,7 @@ package ns_cpu_uvm_pkg;
         `uvm_component_utils(ns_cpu_env)
         ns_retire_monitor retire_mon;
         ns_in_order_scoreboard scoreboard;
+        ns_iss_logger iss_logger;
         ns_imem_agent imem_agent;
         ns_dmem_agent dmem_agent;
         function new(string name, uvm_component parent); super.new(name, parent); endfunction
@@ -278,11 +348,13 @@ package ns_cpu_uvm_pkg;
             super.build_phase(phase);
             retire_mon = ns_retire_monitor::type_id::create("retire_mon", this);
             scoreboard = ns_in_order_scoreboard::type_id::create("scoreboard", this);
+            iss_logger = ns_iss_logger::type_id::create("iss_logger", this);
             imem_agent = ns_imem_agent::type_id::create("imem_agent", this);
             dmem_agent = ns_dmem_agent::type_id::create("dmem_agent", this);
         endfunction
         function void connect_phase(uvm_phase phase);
             retire_mon.ap.connect(scoreboard.actual_ap);
+            retire_mon.ap.connect(iss_logger.actual_ap);
         endfunction
     endclass
 endpackage

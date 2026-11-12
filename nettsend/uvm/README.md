@@ -12,9 +12,8 @@ drive it would create an unverifiable environment.
 2. **Memory agents (implemented):** instruction and data responders with
    constrained delay, error injection, reset cancellation, and byte-addressed
    reference memory.
-3. **Reference model:** connect the existing `tools/rv32i_iss.py` behavior (or
-   a SystemVerilog predictor) to the scoreboard for retire/register/memory/fault
-   comparison.
+3. **Reference model (implemented offline):** export retirement and CSR timing
+   from UVM, then compare them and the final fault against `tools/rv32i_iss.py`.
 4. **Stimulus and coverage:** legal/illegal RV32I programs, stalls, redirects,
    reset interruption, CSR rollover, and covergroups/crosses.
 5. **Version-1 migration:** add packet read/release/send agents only when the
@@ -60,3 +59,39 @@ Preload a program or data from a test using `env.imem_agent.write_word()` and
 honor byte write strobes, emit exactly one response for a captured request, and
 never modify a store when `inject_error` selects its address. Reset discards a
 pending request and suppresses any response, while preserving memory contents.
+
+## Part 3: reference comparison
+
+`ns_cpu_env.iss_logger` writes `uvm_trace.csv`, `uvm_csr.csv`, and
+`uvm_status.csv` at the end of a run. Stop the UVM test after the first retired
+`jal x0,0` (the existing harness terminator), or after `halted` is asserted
+for a fault. Then run:
+
+```sh
+python3 tools/compare_uvm_iss.py --mem program.hex
+python3 -m unittest discover -s tests -p 'test_uvm_iss.py' -v
+```
+
+Provide the same initial program and data to both the agents and the ISS.
+`--data data.hex` loads data images with `@` byte addresses (repeatable),
+`--pkt frame.bin` supplies packet frames in order, and `--imem-fault` /
+`--dmem-fault` specify exact injected addresses (repeatable; data addresses
+are aligned bus addresses). See `--help` for output paths, initial INSTRET,
+and other options. The ISS uses one shared address space, so the images must
+not require different instruction and data bytes at the same address.
+
+The logger paths can be overridden via the `trace_path`, `csr_path`, and
+`status_path` config-db keys at `uvm_test_top.env.iss_logger`. If the DUT uses
+nonzero counter reset parameters, set its `cycle_reset_value` and
+`instret_reset_value` config-db values using `logic [63:0]`, and pass the same
+INSTRET value with `--initial-instret`. CSR timing is counted from clock edges
+and retirements, rather than copied from DUT counters.
+
+The comparison checks instruction identity, register writes, completed memory
+accesses and data, packet POPs, and halt/fault metadata. Register effects are
+checked through the retirement interface; it does not independently read all
+physical registers or compare untouched memory. It also does not yet compare
+`next_pc`, packet-read events, or final backing-memory contents. Logging covers
+one reset epoch: a reset after a retirement or CSR sample reports a UVM error
+and the comparison rejects the run. A UVM simulator and a top/test that maps
+all interface signals are still required to exercise the logger against RTL.
