@@ -77,12 +77,14 @@ module tb_top;
     cpu_pipeline cpu_i (
         .clk(clk), .rst(rst_cpu),
         .imem_addr(imem_addr), .imem_rmask(imem_rmask),
-        .imem_rdata(imem_rdata), .imem_resp(imem_resp),
+        .imem_rdata(imem_rdata), .imem_resp(imem_resp), .imem_error(1'b0),
         .dmem_addr(dmem_addr), .dmem_rmask(dmem_rmask),
         .dmem_wmask(dmem_wmask), .dmem_rdata(dmem_rdata),
-        .dmem_wdata(dmem_wdata), .dmem_resp(dmem_resp),
+        .dmem_wdata(dmem_wdata), .dmem_resp(dmem_resp), .dmem_error(1'b0),
         .pkt_valid(pkt_valid), .pkt_len(pkt_len),
-        .pkt_pop(pkt_pop), .pkt_addr(pkt_addr), .pkt_rdata(pkt_rdata)
+        .pkt_pop(pkt_pop), .pkt_addr(pkt_addr), .pkt_rdata(pkt_rdata),
+        .halted(), .fault_code(), .fault_pc(), .fault_inst(), .fault_value(),
+        .cycle_count(), .instret_count(), .trace(), .events()
     );
 
     initial begin

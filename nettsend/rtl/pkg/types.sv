@@ -38,7 +38,8 @@ typedef enum logic [6:0] {
     op_b_imm       = 7'b0010011, // arith ops with register/immediate operands (I type)
     op_b_reg       = 7'b0110011, // arith ops with register operands (R type)
     op_b_pkt       = 7'b0001011, // packet window, custom-0
-    op_b_system    = 7'b1110011  // SYSTEM / CSR
+    op_b_fence     = 7'b0001111,
+    op_b_system    = 7'b1110011
 } rv32i_opcode;
 
 typedef enum logic [2:0] {
@@ -156,6 +157,7 @@ typedef union packed {
 
 typedef struct packed {
     logic               valid;
+    logic               fetch_error;
     logic   [31:0]      inst;
     logic   [31:0]      pc;
     logic   [63:0]      order;
@@ -185,6 +187,9 @@ typedef struct packed {
     logic        mem_read;
     logic        mem_write;
     logic [2:0]  funct3;
+    logic [2:0]  fault;
+    logic        csr_read;
+    logic        serializing;
 } id_ex_stage_reg_t;
 
 typedef struct packed {
@@ -209,6 +214,9 @@ typedef struct packed {
     logic [31:0] mem_rdata;
     logic [31:0] mem_wdata;
     logic [31:0] mem_eff_addr; // unaligned effective address for load extract
+    logic pkt_read;
+    logic pkt_pop;
+    logic [31:0] pkt_offset;
 } ex_mem_stage_reg_t;
 
 typedef struct packed {
@@ -233,7 +241,36 @@ typedef struct packed {
     logic [31:0] mem_rdata;
     logic [31:0] mem_wdata;
     logic [31:0] mem_eff_addr;
+    logic pkt_read;
+    logic pkt_pop;
+    logic [31:0] pkt_offset;
 } mem_wb_stage_reg_t;
 
+// Retirement records describe effects that actually occurred, not opcode guesses.
+typedef struct packed {
+    logic valid;
+    logic [63:0] order;
+    logic [31:0] pc, next_pc, inst;
+    logic reg_write;
+    logic [4:0] rd;
+    logic [31:0] rd_data;
+    logic mem_complete;
+    logic [31:0] mem_addr, mem_write_data, mem_read_data;
+    logic [3:0] mem_rmask, mem_wmask;
+    logic pkt_read, pkt_pop, ticket_enqueue;
+    logic [31:0] pkt_offset;
+} core_trace_t;
+
+// Completion-time events retain the owning instruction identity across stalls.
+typedef struct packed {
+    logic mem_complete;
+    logic [63:0] mem_order;
+    logic pkt_read, pkt_pop;
+    logic [63:0] pkt_order;
+    logic csr_sample;
+    logic [63:0] csr_order;
+    logic [11:0] csr_address;
+    logic ticket_enqueue; // Tied low until the transmit unit exists.
+} core_events_t;
 
 endpackage

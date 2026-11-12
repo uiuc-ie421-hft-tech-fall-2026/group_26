@@ -44,7 +44,9 @@ module tb_cache_integration;
         .dram_wdata(dram_wdata), .dram_ready(dram_ready),
         .dram_raddr(dram_raddr), .dram_rdata(dram_rdata), .dram_rvalid(dram_rvalid),
         .pkt_valid(pkt_valid), .pkt_len(pkt_len), .pkt_pop(pkt_pop),
-        .pkt_addr(pkt_addr), .pkt_rdata(pkt_rdata)
+        .pkt_addr(pkt_addr), .pkt_rdata(pkt_rdata),
+        .halted(), .fault_code(), .fault_pc(), .fault_inst(), .fault_value(),
+        .cycle_count(), .instret_count(), .trace(), .events()
     );
 
     dram_model dram (
@@ -64,6 +66,12 @@ module tb_cache_integration;
         frames[1][44] = 0; frames[1][45] = 0; frames[1][46] = 8'h4e; frames[1][47] = 8'h20;
     endtask
 
+    core_checker #(.CSR_PATH("sim/obj_integration/csr.csv")) checker_i (
+        .clk(clk), .rst(rst), .halted(dut.cpu_pipeline_i.halted),
+        .cycle_count(dut.cpu_pipeline_i.cycle_count), .instret_count(dut.cpu_pipeline_i.instret_count),
+        .trace(dut.cpu_pipeline_i.trace), .events(dut.cpu_pipeline_i.events)
+    );
+
     initial begin
         seed = 1;
         prog = "tests/asm/alu_fwd.hex";
@@ -82,13 +90,14 @@ module tb_cache_integration;
         $fwrite(fd, "order,pc,inst,rd,rd_wdata,mem_addr,mem_rmask,mem_wmask,mem_wdata,mem_rdata,pkt_pop\n");
 
         repeat (8) @(posedge clk);
-        rst = 0;
+        @(negedge clk); rst = 0;
         commits = 0;
         begin
             bit done;
             done = 0;
             for (int c = 0; c < timeout_cycles && !done; c++) begin
                 @(posedge clk);
+                if (dut.cpu_pipeline_i.halted) $fatal(1, "unexpected CPU fault code=%0d pc=%h", dut.cpu_pipeline_i.fault_code, dut.cpu_pipeline_i.fault_pc);
                 if (dut.cpu_pipeline_i.commit) begin
                     $fwrite(fd, "%0d,%08x,%08x,%0d,%08x,%08x,%x,%x,%08x,%08x,%0d\n",
                         dut.cpu_pipeline_i.monitor_order,
@@ -101,8 +110,7 @@ module tb_cache_integration;
                         dut.cpu_pipeline_i.monitor_mem_wmask,
                         dut.cpu_pipeline_i.monitor_mem_wdata,
                         dut.cpu_pipeline_i.monitor_mem_rdata,
-                        (dut.cpu_pipeline_i.monitor_inst[6:0] == 7'b0001011 &&
-                         dut.cpu_pipeline_i.monitor_inst[14:12] == 3'b101) ? 1 : 0);
+                        dut.cpu_pipeline_i.trace.pkt_pop ? 1 : 0);
                     commits++;
                     if (dut.cpu_pipeline_i.monitor_inst == 32'h0000006f)
                         done = 1;

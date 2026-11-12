@@ -10,6 +10,7 @@ Trace columns: order,pc,inst,rd,rd_wdata,mem_addr,mem_rmask,mem_wmask,mem_wdata,
 from __future__ import annotations
 
 import argparse
+import csv
 import struct
 import sys
 from pathlib import Path
@@ -91,8 +92,44 @@ def u32(x: int) -> int:
     return x & 0xFFFFFFFF
 
 
+class CoreFault(RuntimeError):
+    def __init__(self, code: int, pc: int, inst: int, value: int):
+        self.code, self.pc, self.inst, self.value = code, pc, inst, u32(value)
+        super().__init__(f"core fault {code} at {pc:#x}: inst={inst:#x} value={self.value:#x}")
+
+
+def validate_encoding(inst: int) -> int:
+    """Independent executable subset: 0 legal, 1 illegal, 2 unsupported CSR."""
+    op, f3, f7 = inst & 127, (inst >> 12) & 7, inst >> 25
+    rs1, rd = (inst >> 15) & 31, (inst >> 7) & 31
+    if op in (0x37, 0x17, 0x6f):
+        return 0
+    if op == 0x67:
+        return 0 if f3 == 0 else 1
+    if op == 0x63:
+        return 0 if f3 in (0, 1, 4, 5, 6, 7) else 1
+    if op == 0x13:
+        return 1 if (f3 == 1 and f7 != 0) or (f3 == 5 and f7 not in (0, 0x20)) else 0
+    if op == 0x33:
+        return 0 if f7 == 0 or (f7 == 0x20 and f3 in (0, 5)) else 1
+    if op == 0x03:
+        return 0 if f3 in (0, 1, 2, 4, 5) else 1
+    if op == 0x23:
+        return 0 if f3 in (0, 1, 2) else 1
+    if op == 0x0b:
+        return 1 if f3 > 5 or (f3 >= 3 and (rs1 or inst >> 20)) or (f3 == 5 and rd) else 0
+    if op == 0x0f:
+        return 0 if f3 == 0 and not (inst >> 28 or rs1 or rd) else 1
+    if op == 0x73:
+        if f3 == 0:
+            return 1
+        return 0 if f3 in (2, 3, 6, 7) and rs1 == 0 and inst >> 20 in (0xc00, 0xc80, 0xc02, 0xc82) else 2
+    return 1
+
+
 class ISS:
-    def __init__(self, mem: Mem, pkt: PacketWindow | None = None) -> None:
+    def __init__(self, mem: Mem, pkt: PacketWindow | None = None, *, csr_events=None,
+                 initial_instret: int = 0, imem_faults=(), dmem_faults=()) -> None:
         self.mem = mem
         self.pkt = pkt or PacketWindow([])
         self.x = [0] * 32
@@ -102,6 +139,9 @@ class ISS:
         self.cycle = 0
         self.instret = 0
         self.halted = False
+        self.csr_events = csr_events or {}
+        self.initial_instret = initial_instret
+        self.imem_faults, self.dmem_faults = set(imem_faults), set(dmem_faults)
 
     def set_x(self, rd: int, val: int, tainted: bool = False) -> None:
         if rd != 0:
@@ -115,6 +155,11 @@ class ISS:
         self.cycle += 4
         pc = self.pc
         inst = self.mem.read32(pc)
+        if pc in self.imem_faults:
+            raise CoreFault(4, pc, 0, pc)
+        fault = validate_encoding(inst)
+        if fault:
+            raise CoreFault(fault, pc, inst, inst >> 20 if fault == 2 else inst)
         opcode = inst & 0x7F
         rd = (inst >> 7) & 0x1F
         funct3 = (inst >> 12) & 0x7
@@ -152,8 +197,8 @@ class ISS:
         pkt_pop = 0
         tainted = False
 
-        # Infinite jal x0,0 or ebreak halt
-        if inst == 0x0000006F or inst == 0x00100073:
+        # Test-harness terminator; EBREAK faults in validate_encoding above.
+        if inst == 0x0000006F:
             self.halted = True
             next_pc = pc
 
@@ -185,6 +230,9 @@ class ISS:
                 next_pc = u32(pc + b_imm)
         elif opcode == 0x03:  # LOAD
             addr = u32(self.x[rs1] + i_imm)
+            width = {0:1, 1:2, 2:4, 4:1, 5:2}[funct3]
+            if addr % width: raise CoreFault(3, pc, inst, addr)
+            if (addr & ~3) in self.dmem_faults: raise CoreFault(4, pc, inst, addr)
             mem_addr = addr & ~3
             word = self.mem.read32(mem_addr)
             mem_rdata = word
@@ -208,6 +256,8 @@ class ISS:
             reg_we = True
         elif opcode == 0x23:  # STORE
             addr = u32(self.x[rs1] + s_imm)
+            if addr % (1 << funct3): raise CoreFault(3, pc, inst, addr)
+            if (addr & ~3) in self.dmem_faults: raise CoreFault(4, pc, inst, addr)
             mem_addr = addr & ~3
             rs2v = self.x[rs2]
             if funct3 == 0:  # SB
@@ -266,6 +316,20 @@ class ISS:
             elif funct3 == 7:
                 rd_wdata = a & b
             reg_we = True
+        elif opcode == 0x0f:  # FENCE: this single-hart reference has no pending requests.
+            pass
+        elif opcode == 0x73:
+            address = inst >> 20
+            if address in (0xc02, 0xc82):
+                counter = (self.initial_instret + self.order) & 0xffffffffffffffff
+                if self.order in self.csr_events and self.csr_events[self.order][1] != counter:
+                    raise RuntimeError("external retirement sample disagrees with ISS instruction count")
+            else:
+                if self.order not in self.csr_events:
+                    raise RuntimeError("cycle CSR requires independent testbench clock samples")
+                counter = self.csr_events[self.order][0]
+            rd_wdata = (counter >> (32 if address in (0xc80, 0xc82) else 0)) & 0xffffffff
+            reg_we = True
         elif opcode == OP_PKT:
             off = u32(self.x[rs1] + i_imm)
             if funct3 == 0:  # LB
@@ -315,16 +379,13 @@ class ISS:
         else:
             raise RuntimeError(f"unsupported opcode {opcode:#x} at {pc:#x}")
 
-        # Propagate taint through ALU/register ops
-        if opcode in (0x13, 0x33, 0x67, 0x03) and reg_we:
-            tainted = tainted or self.taint[rs1] or (opcode in (0x33, 0x23) and self.taint[rs2])
-        if opcode == 0x23:
-            tainted = tainted or self.taint[rs1] or self.taint[rs2]
-
-        # x0 writes are discarded; match DUT monitor (regf_we false ⇒ rd_wdata 0)
+        if next_pc & 3:
+            raise CoreFault(3, pc, inst, next_pc)
         if reg_we and rd != 0:
-            self.set_x(rd, rd_wdata, tainted)
+            rd_wdata = u32(rd_wdata)
+            self.set_x(rd, rd_wdata)
         else:
+            reg_we = False
             rd = 0
             rd_wdata = 0
             reg_we = False
@@ -450,14 +511,20 @@ def main() -> int:
     ap.add_argument("--max-inst", type=int, default=100000)
     ap.add_argument("--trace", type=Path, help="write CSV trace")
     ap.add_argument("--compare", type=Path, help="compare against DUT CSV")
+    ap.add_argument("--csr-events", type=Path, help="independently edge-counted CSR sample timestamps")
     args = ap.parse_args()
+    csr_events = {}
+    if args.csr_events:
+        with args.csr_events.open() as stream:
+            for row in csv.DictReader(stream):
+                order = int(row["order"])
+                if order in csr_events: raise RuntimeError("duplicate CSR event identity")
+                csr_events[order] = (int(row["cycle"], 16), int(row["instret"], 16))
 
     mem = Mem()
     mem.load_hex32(Path(args.mem), int(args.base, 0))
     frames = [Path(p).read_bytes() for p in args.pkt]
-    if args.frames:
-        frames.extend(load_frames_bin(args.frames))
-    iss = ISS(mem, PacketWindow(frames))
+    iss = ISS(mem, PacketWindow(frames), csr_events=csr_events)
     rows = []
     for _ in range(args.max_inst):
         if iss.halted:
@@ -465,6 +532,8 @@ def main() -> int:
         rows.append(iss.step())
         if iss.halted:
             break
+    if not iss.halted:
+        raise RuntimeError("ISS did not terminate before instruction limit")
     if args.trace:
         write_trace(args.trace, rows)
         print(f"wrote {len(rows)} records to {args.trace}")
