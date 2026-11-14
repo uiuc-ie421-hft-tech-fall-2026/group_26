@@ -14,8 +14,9 @@ drive it would create an unverifiable environment.
    reference memory.
 3. **Reference model (implemented offline):** export retirement and CSR timing
    from UVM, then compare them and the final fault against `tools/rv32i_iss.py`.
-4. **Stimulus and coverage:** legal/illegal RV32I programs, stalls, redirects,
-   reset interruption, CSR rollover, and covergroups/crosses.
+4. **Stimulus and coverage (implemented, awaiting simulator validation):**
+   legal/illegal RV32I programs, stalls, redirects, reset interruption, CSR
+   rollover, and covergroups/crosses.
 5. **Version-1 migration:** add packet read/release/send agents only when the
    documented valid/ready interfaces are wired into the CPU.
 
@@ -92,6 +93,45 @@ accesses and data, packet POPs, and halt/fault metadata. Register effects are
 checked through the retirement interface; it does not independently read all
 physical registers or compare untouched memory. It also does not yet compare
 `next_pc`, packet-read events, or final backing-memory contents. Logging covers
-one reset epoch: a reset after a retirement or CSR sample reports a UVM error
-and the comparison rejects the run. A UVM simulator and a top/test that maps
-all interface signals are still required to exercise the logger against RTL.
+one reset epoch by default: a reset after a retirement or CSR sample reports a
+UVM error. The supplied reset tests explicitly enable `restart_on_reset` to
+discard the interrupted epoch and compare the restarted one.
+
+## Part 4: stimulus and coverage
+
+`ns_cpu_tb.sv` wires the pipeline to the UVM environment. `ns_cpu_test` loads a
+word-per-line hex program, varies memory latency by seed, can inject one exact
+instruction or data bus error, and stops at a fault or retired `jal x0,0`.
+It bounds each run with a timeout. The top currently provides an empty legacy
+packet window; the generated suite does not exercise packet data.
+
+Generate the directed and randomized programs without a simulator:
+
+```sh
+python3 tools/run_uvm_suite.py
+python3 -m unittest discover -s tests -p 'test_uvm*.py' -v
+```
+
+To compile and run with Questa, put `vlib`, `vlog`, and `vsim` on `PATH`, set
+`UVM_HOME` to a matching UVM installation with `src/uvm_macros.svh`, and ensure
+the precompiled `uvm` library is mapped in Questa. Then run:
+
+```sh
+python3 tools/run_uvm_suite.py --run --seeds 1 7 23
+```
+
+The script compiles the harness, runs each program and seed in a separate
+directory under `sim/obj_uvm`, and runs the ISS comparison after each
+simulation. Each directory contains a simulation log, the three ISS inputs,
+and `coverage.ucdb`. The reset-memory case interrupts a load with initially
+zero data; restart comparison would need a memory snapshot if a pre-reset
+store had completed. The suite includes memory and fetch reset, faults, and a
+near-rollover counter configuration.
+
+Coverage is sampled from actual retirement, response, reset, halt, and counter
+signals. It includes opcode and memory widths, branch kind crossed with
+taken/not-taken, instruction/data wait length, reset with outstanding requests,
+fault classes, and low-half counter rollover. Coverage bins describe goals, not
+proof of closure; inspect or merge the UCDB files in the simulator. Neither the
+UVM compilation nor those coverage results have been validated in this checkout
+because a UVM simulator is unavailable here.

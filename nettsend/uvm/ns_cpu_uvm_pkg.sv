@@ -1,4 +1,6 @@
 package ns_cpu_uvm_pkg;
+    timeunit 1ns;
+    timeprecision 1ps;
     import uvm_pkg::*;
     `include "uvm_macros.svh"
 
@@ -126,6 +128,7 @@ package ns_cpu_uvm_pkg;
         logic [63:0] cycles, retired;
         int trace_fd, csr_fd;
         bit saw_activity, reset_reported, stopped_on_jal;
+        bit restart_on_reset = 0;
 
         function new(string name, uvm_component parent);
             super.new(name, parent); actual_ap = new("actual_ap", this);
@@ -139,20 +142,31 @@ package ns_cpu_uvm_pkg;
             void'(uvm_config_db#(string)::get(this, "", "status_path", status_path));
             void'(uvm_config_db#(logic [63:0])::get(this, "", "cycle_reset_value", cycle_reset_value));
             void'(uvm_config_db#(logic [63:0])::get(this, "", "instret_reset_value", instret_reset_value));
+            void'(uvm_config_db#(bit)::get(this, "", "restart_on_reset", restart_on_reset));
+            open_logs();
+            cycles = cycle_reset_value; retired = instret_reset_value;
+        endfunction
+        function void open_logs();
             trace_fd = $fopen(trace_path, "w");
             csr_fd = $fopen(csr_path, "w");
             if (!trace_fd || !csr_fd) `uvm_fatal("ISS_LOG", "cannot open ISS output files")
             $fwrite(trace_fd, "order,pc,inst,rd,rd_wdata,mem_addr,mem_rmask,mem_wmask,mem_wdata,mem_rdata,pkt_pop\n");
             $fwrite(csr_fd, "order,cycle,instret\n");
-            cycles = cycle_reset_value; retired = instret_reset_value;
         endfunction
         task run_phase(uvm_phase phase);
             forever begin
                 @(posedge vif.clk);
                 if (vif.rst) begin
                     if (saw_activity && !reset_reported) begin
-                        `uvm_error("ISS_RESET", "ISS logging supports one reset epoch per run")
-                        reset_reported = 1;
+                        if (restart_on_reset) begin
+                            $fclose(trace_fd); $fclose(csr_fd);
+                            open_logs();
+                            saw_activity = 0;
+                            stopped_on_jal = 0;
+                        end else begin
+                            `uvm_error("ISS_RESET", "ISS logging supports one reset epoch per run")
+                            reset_reported = 1;
+                        end
                     end
                     cycles = cycle_reset_value; retired = instret_reset_value;
                 end else begin
@@ -216,7 +230,8 @@ package ns_cpu_uvm_pkg;
         virtual ns_cpu_if vif;
         ns_memory_cfg cfg;
         bit is_imem;
-        protected byte unsigned memory[longint unsigned];
+        typedef longint unsigned address_t;
+        protected byte unsigned memory[address_t];
         protected bit pending;
         protected logic [31:0] pending_addr, pending_wdata;
         protected logic [3:0] pending_rmask, pending_wmask;
@@ -236,11 +251,11 @@ package ns_cpu_uvm_pkg;
         endfunction
 
         function void write_byte(logic [31:0] address, byte unsigned value);
-            memory[longint unsigned'(address)] = value;
+            memory[address_t'(address)] = value;
         endfunction
         function byte unsigned read_byte(logic [31:0] address);
-            if (memory.exists(longint unsigned'(address)))
-                return memory[longint unsigned'(address)];
+            if (memory.exists(address_t'(address)))
+                return memory[address_t'(address)];
             return '0;
         endfunction
         function void write_word(logic [31:0] address, logic [31:0] value,
@@ -286,8 +301,6 @@ package ns_cpu_uvm_pkg;
         task respond();
             logic error;
             error = error_for(pending_addr);
-            // A bus-error store has no write effect, per core_contract.md.
-            if (!error && |pending_wmask) write_word(pending_addr, pending_wdata, pending_wmask);
             if (is_imem) begin
                 vif.imem_rdata = error ? '0 : read_word(pending_addr);
                 vif.imem_error = error; vif.imem_resp = 1;
@@ -303,24 +316,35 @@ package ns_cpu_uvm_pkg;
             drive_idle();
             // Drive at negedge, giving the DUT a full half cycle before its
             // posedge sample and avoiding active-region races with RTL.
-            forever begin
-                @(negedge vif.clk);
-                drive_idle();
-                if (vif.rst) begin
-                    pending = 0;
-                    continue; // reset cancels an accepted request; RAM remains.
+            fork
+                forever begin
+                    // Commit only at the edge that consumes the response. A reset
+                    // asserted before that edge cancels even a presented store.
+                    @(posedge vif.clk);
+                    if (!is_imem && !vif.rst && vif.dmem_resp && !vif.dmem_error && |pending_wmask)
+                        write_word(pending_addr, pending_wdata, pending_wmask);
                 end
-                if (pending) begin
-                    if (cycles_left == 0) respond();
-                    else cycles_left--;
-                end else begin
-                    request_active = is_imem ? (|vif.imem_rmask) :
-                                      (|vif.dmem_rmask || |vif.dmem_wmask);
-                    if (request_active) capture_request();
+                forever begin
+                    @(negedge vif.clk);
+                    drive_idle();
+                    if (vif.rst) begin
+                        pending = 0;
+                        continue; // reset cancels an accepted request; RAM remains.
+                    end
+                    if (pending) begin
+                        if (cycles_left == 0) respond();
+                        else cycles_left--;
+                    end else begin
+                        request_active = is_imem ? (|vif.imem_rmask) :
+                                          (|vif.dmem_rmask || |vif.dmem_wmask);
+                        if (request_active) capture_request();
+                    end
                 end
-            end
+            join
         endtask
     endclass
+
+    `include "ns_cpu_coverage.svh"
 
     class ns_imem_agent extends ns_memory_agent;
         `uvm_component_utils(ns_imem_agent)
@@ -341,6 +365,7 @@ package ns_cpu_uvm_pkg;
         ns_retire_monitor retire_mon;
         ns_in_order_scoreboard scoreboard;
         ns_iss_logger iss_logger;
+        ns_cpu_coverage coverage;
         ns_imem_agent imem_agent;
         ns_dmem_agent dmem_agent;
         function new(string name, uvm_component parent); super.new(name, parent); endfunction
@@ -349,12 +374,16 @@ package ns_cpu_uvm_pkg;
             retire_mon = ns_retire_monitor::type_id::create("retire_mon", this);
             scoreboard = ns_in_order_scoreboard::type_id::create("scoreboard", this);
             iss_logger = ns_iss_logger::type_id::create("iss_logger", this);
+            coverage = ns_cpu_coverage::type_id::create("coverage", this);
             imem_agent = ns_imem_agent::type_id::create("imem_agent", this);
             dmem_agent = ns_dmem_agent::type_id::create("dmem_agent", this);
         endfunction
         function void connect_phase(uvm_phase phase);
             retire_mon.ap.connect(scoreboard.actual_ap);
             retire_mon.ap.connect(iss_logger.actual_ap);
+            retire_mon.ap.connect(coverage.analysis_export);
         endfunction
     endclass
+
+    `include "ns_cpu_tests.svh"
 endpackage
