@@ -17,8 +17,10 @@ drive it would create an unverifiable environment.
 4. **Stimulus and coverage (implemented, awaiting simulator validation):**
    legal/illegal RV32I programs, stalls, redirects, reset interruption, CSR
    rollover, and covergroups/crosses.
-5. **Version-1 migration:** add packet read/release/send agents only when the
-   documented valid/ready interfaces are wired into the CPU.
+5. **Version-1 migration (preparation):** a standalone passive protocol
+   checker and its directed self-test are available. Add packet
+   read/release/send agents and connect them when the documented valid/ready
+   interfaces are wired into the CPU.
 
 ## Part 1 integration
 
@@ -135,3 +137,39 @@ fault classes, and low-half counter rollover. Coverage bins describe goals, not
 proof of closure; inspect or merge the UCDB files in the simulator. Neither the
 UVM compilation nor those coverage results have been validated in this checkout
 because a UVM simulator is unavailable here.
+
+## Part 5: version-1 protocol preparation
+
+`ns_v1_protocol_checker.sv` is a passive, UVM-independent checker for the
+future packet-read, release, and send channels. Connect it to the actual
+version-1 ports only once those ports exist. Compile the generated
+`rtl/pkg/nettsend_v1_pkg.sv` before the checker. The checker samples on the
+rising edge and uses the packed payload types directly. In normal operation it
+reports violations through `$error` and exposes a cumulative `error_count`.
+
+It checks held payloads under backpressure, one outstanding read/send,
+response ownership and generation, valid widths, zero data for read faults,
+send success/reason consistency, and reset cancellation. Requests accepted on
+the same edge as consumption of the preceding response are allowed; a response
+without an earlier accepted request is rejected, including a same-edge first
+request and response. Set `CHECK_GENERATION=0` only for deliberate stale-
+generation injection, and separately check the CPU's required visible fault.
+
+The self-test uses synthetic signals and deliberately creates both legal and
+illegal exchanges. For example, with Verilator installed:
+
+```sh
+verilator --binary --timing --assert -Wno-TIMESCALEMOD \
+  --top-module tb_v1_protocol_checker -Mdir sim/obj_v1_protocol \
+  rtl/pkg/nettsend_v1_pkg.sv uvm/ns_v1_protocol_checker.sv \
+  uvm/tests/tb_v1_protocol_checker.sv
+sim/obj_v1_protocol/Vtb_v1_protocol_checker
+```
+
+No simulator is installed in this checkout, so this checker and self-test
+have not yet been compiled or run. They do not establish eventual response
+liveness, instruction-to-transaction identity, context ownership, packet data
+correctness, send decision priority, enqueue effects, or CPU stale-response
+handling. Those checks require the real endpoints and their observation points.
+Reset clears pending protocol obligations but preserves `error_count`. The
+testbench is responsible for ending a run after pending operations drain.
