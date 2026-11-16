@@ -90,11 +90,13 @@ nonzero counter reset parameters, set its `cycle_reset_value` and
 INSTRET value with `--initial-instret`. CSR timing is counted from clock edges
 and retirements, rather than copied from DUT counters.
 
-The comparison checks instruction identity, register writes, completed memory
-accesses and data, packet POPs, and halt/fault metadata. Register effects are
+The comparison checks instruction identity, next PC, register writes, completed
+memory accesses and data, packet POPs, and halt/fault metadata. The UVM trace
+CSV now includes `next_pc` after `pc`; traces from before that addition must be
+regenerated. Register effects are
 checked through the retirement interface; it does not independently read all
-physical registers or compare untouched memory. It also does not yet compare
-`next_pc`, packet-read events, or final backing-memory contents. Logging covers
+physical registers or compare untouched memory. The ISS comparison does not yet
+compare packet-read events or final backing-memory contents. Logging covers
 one reset epoch by default: a reset after a retirement or CSR sample reports a
 UVM error. The supplied reset tests explicitly enable `restart_on_reset` to
 discard the interrupted epoch and compare the restarted one.
@@ -106,6 +108,12 @@ word-per-line hex program, varies memory latency by seed, can inject one exact
 instruction or data bus error, and stops at a fault or retired `jal x0,0`.
 It bounds each run with a timeout. The top currently provides an empty legacy
 packet window; the generated suite does not exercise packet data.
+
+The top also instantiates `sim/core_checker.sv`, which independently counts
+cycles and retirements and correlates memory and packet completion events with
+their retirement identities. It checks for outstanding effect records at a
+fault halt. Its CSR timing output is `uvm_checker_csr.csv`; the ISS comparison
+continues to use the UVM logger's separate `uvm_csr.csv`.
 
 Generate the directed and randomized programs without a simulator:
 

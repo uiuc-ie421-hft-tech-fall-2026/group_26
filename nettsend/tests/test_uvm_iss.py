@@ -17,11 +17,11 @@ class UvmIssComparisonTest(unittest.TestCase):
         (self.path / "program.hex").write_text(
             "00700093\n00102023\n00002103\n0000006f\n")
         (self.path / "trace.csv").write_text(
-            "order,pc,inst,rd,rd_wdata,mem_addr,mem_rmask,mem_wmask,mem_wdata,mem_rdata,pkt_pop\n"
-            "0,aaaaa000,00700093,1,00000007,00000000,0,0,00000000,00000000,0\n"
-            "1,aaaaa004,00102023,0,00000000,00000000,0,f,00000007,00000000,0\n"
-            "2,aaaaa008,00002103,2,00000007,00000000,f,0,00000000,00000007,0\n"
-            "3,aaaaa00c,0000006f,0,00000000,00000000,0,0,00000000,00000000,0\n")
+            "order,pc,next_pc,inst,rd,rd_wdata,mem_addr,mem_rmask,mem_wmask,mem_wdata,mem_rdata,pkt_pop\n"
+            "0,aaaaa000,aaaaa004,00700093,1,00000007,00000000,0,0,00000000,00000000,0\n"
+            "1,aaaaa004,aaaaa008,00102023,0,00000000,00000000,0,f,00000007,00000000,0\n"
+            "2,aaaaa008,aaaaa00c,00002103,2,00000007,00000000,f,0,00000000,00000007,0\n"
+            "3,aaaaa00c,aaaaa00c,0000006f,0,00000000,00000000,0,0,00000000,00000000,0\n")
         (self.path / "csr.csv").write_text("order,cycle,instret\n")
         (self.path / "status.csv").write_text(
             "halted,code,pc,inst,value,terminator,reset_interrupted\n"
@@ -39,11 +39,18 @@ class UvmIssComparisonTest(unittest.TestCase):
 
     def test_corrupt_retirement_fails(self):
         path = self.path / "trace.csv"
-        path.write_text(path.read_text().replace("2,aaaaa008,00002103,2,00000007",
-                                                 "2,aaaaa008,00002103,2,00000008"))
+        path.write_text(path.read_text().replace("2,aaaaa008,aaaaa00c,00002103,2,00000007",
+                                                 "2,aaaaa008,aaaaa00c,00002103,2,00000008"))
         result = self.run_compare()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("retirement 2 rd_wdata", result.stderr)
+
+    def test_wrong_next_pc_fails_even_if_later_trace_matches(self):
+        path = self.path / "trace.csv"
+        path.write_text(path.read_text().replace("0,aaaaa000,aaaaa004,", "0,aaaaa000,aaaaa010,"))
+        result = self.run_compare()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("retirement 0 next_pc", result.stderr)
 
     def test_fault_and_injected_store_error(self):
         (self.path / "trace.csv").write_text(
@@ -59,9 +66,9 @@ class UvmIssComparisonTest(unittest.TestCase):
     def test_cycle_csr_uses_recorded_sample(self):
         (self.path / "program.hex").write_text("c00020f3\n0000006f\n")
         (self.path / "trace.csv").write_text(
-            "order,pc,inst,rd,rd_wdata,mem_addr,mem_rmask,mem_wmask,mem_wdata,mem_rdata,pkt_pop\n"
-            "0,aaaaa000,c00020f3,1,00000012,00000000,0,0,00000000,00000000,0\n"
-            "1,aaaaa004,0000006f,0,00000000,00000000,0,0,00000000,00000000,0\n")
+            "order,pc,next_pc,inst,rd,rd_wdata,mem_addr,mem_rmask,mem_wmask,mem_wdata,mem_rdata,pkt_pop\n"
+            "0,aaaaa000,aaaaa004,c00020f3,1,00000012,00000000,0,0,00000000,00000000,0\n"
+            "1,aaaaa004,aaaaa004,0000006f,0,00000000,00000000,0,0,00000000,00000000,0\n")
         (self.path / "csr.csv").write_text("order,cycle,instret\n0,0000000000000012,0000000000000000\n")
         result = self.run_compare()
         self.assertEqual(result.returncode, 0, result.stderr)

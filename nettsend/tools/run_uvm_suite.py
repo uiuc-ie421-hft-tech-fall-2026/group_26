@@ -55,7 +55,8 @@ def run_suite(out, generated, seeds):
     if not work.exists():
         run_command(["vlib", work], cwd=ROOT)
     sources = ["rtl/pkg/nettsend_v1_pkg.sv", "rtl/pkg/types.sv", "rtl/regfile.sv",
-               "rtl/cpu_pipeline.sv", "uvm/ns_cpu_if.sv", "uvm/ns_cpu_uvm_pkg.sv", "uvm/ns_cpu_tb.sv"]
+               "rtl/cpu_pipeline.sv", "sim/core_checker.sv", "uvm/ns_cpu_if.sv",
+               "uvm/ns_cpu_uvm_pkg.sv", "uvm/ns_cpu_tb.sv"]
     run_command(["vlog", "-sv", "-cover", "bcesft", "-work", work, "-L", "uvm",
                  f"+incdir+{uvm_home}/src", "+incdir+uvm", *sources], cwd=ROOT)
     for name, folder, image, options in generated:

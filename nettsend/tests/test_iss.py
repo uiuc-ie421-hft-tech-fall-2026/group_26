@@ -35,6 +35,8 @@ class ReferenceTests(unittest.TestCase):
         iss, rows = self.execute("li a0, 0xffffffff\nbeq a0, a0, good\n.word 0xffffffff\ngood:\nli a1, 5\nj .")
         self.assertEqual(iss.x[11], 5)
         self.assertEqual(len(rows), 4)
+        self.assertEqual(rows[1]["next_pc"], 0xaaaaa00c)
+        self.assertEqual(rows[-1]["next_pc"], rows[-1]["pc"])
 
     def test_x0_write_has_no_architectural_trace_data(self):
         iss, rows = self.execute("addi x0, x0, 123\nj .")

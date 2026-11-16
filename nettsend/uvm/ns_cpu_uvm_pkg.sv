@@ -150,7 +150,7 @@ package ns_cpu_uvm_pkg;
             trace_fd = $fopen(trace_path, "w");
             csr_fd = $fopen(csr_path, "w");
             if (!trace_fd || !csr_fd) `uvm_fatal("ISS_LOG", "cannot open ISS output files")
-            $fwrite(trace_fd, "order,pc,inst,rd,rd_wdata,mem_addr,mem_rmask,mem_wmask,mem_wdata,mem_rdata,pkt_pop\n");
+            $fwrite(trace_fd, "order,pc,next_pc,inst,rd,rd_wdata,mem_addr,mem_rmask,mem_wmask,mem_wdata,mem_rdata,pkt_pop\n");
             $fwrite(csr_fd, "order,cycle,instret\n");
         endfunction
         task run_phase(uvm_phase phase);
@@ -182,8 +182,8 @@ package ns_cpu_uvm_pkg;
         function void write(ns_retire_item tr);
             saw_activity = 1;
             if (tr.inst == 32'h0000006f) stopped_on_jal = 1;
-            $fwrite(trace_fd, "%0d,%08x,%08x,%0d,%08x,%08x,%x,%x,%08x,%08x,%0d\n",
-                tr.order, tr.pc, tr.inst, tr.reg_write ? tr.rd : 0,
+            $fwrite(trace_fd, "%0d,%08x,%08x,%08x,%0d,%08x,%08x,%x,%x,%08x,%08x,%0d\n",
+                tr.order, tr.pc, tr.next_pc, tr.inst, tr.reg_write ? tr.rd : 0,
                 tr.reg_write ? tr.rd_data : 0, tr.mem_complete ? tr.mem_addr : 0,
                 tr.mem_complete ? tr.mem_rmask : 0, tr.mem_complete ? tr.mem_wmask : 0,
                 (tr.mem_complete && |tr.mem_wmask) ? tr.mem_write_data : 0,

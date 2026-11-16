@@ -27,6 +27,16 @@ module ns_cpu_tb;
         .cycle_count(vif.cycle_count), .instret_count(vif.instret_count), .trace(trace), .events(events)
     );
 
+    // Independent edge counters and completion-to-retirement correlation.
+    // This is the same checker used by the existing core-contract regression.
+    core_checker #(.CSR_PATH("uvm_checker_csr.csv"),
+                   .CYCLE_RESET_VALUE(CYCLE_RESET_VALUE),
+                   .INSTRET_RESET_VALUE(INSTRET_RESET_VALUE)) checker_i (
+        .clk(clk), .rst(vif.rst), .halted(vif.halted),
+        .cycle_count(vif.cycle_count), .instret_count(vif.instret_count),
+        .trace(trace), .events(events)
+    );
+
     assign vif.trace_valid = trace.valid;
     assign vif.trace_order = trace.order;
     assign vif.trace_pc = trace.pc;

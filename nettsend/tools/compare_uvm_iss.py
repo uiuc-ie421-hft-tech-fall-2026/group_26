@@ -9,7 +9,7 @@ from pathlib import Path
 from rv32i_iss import CoreFault, ISS, Mem, PacketWindow, RESET_PC
 
 
-FIELDS = ("order", "pc", "inst", "rd", "rd_wdata", "mem_addr", "mem_rmask",
+FIELDS = ("order", "pc", "next_pc", "inst", "rd", "rd_wdata", "mem_addr", "mem_rmask",
           "mem_wmask", "mem_wdata", "mem_rdata", "pkt_pop")
 DECIMAL = {"order", "rd", "pkt_pop"}
 
