@@ -29,6 +29,20 @@ class ns_cpu_coverage extends uvm_subscriber #(ns_retire_item);
             bins sb = {0}; bins sh = {1}; bins sw = {2};
         }
         destination: coverpoint rd { bins zero = {0}; bins nonzero = {[1:31]}; }
+        packet_kind: coverpoint funct3 iff (opcode == 7'h0b) {
+            bins byte_read = {0}; bins half_read = {1}; bins word_read = {2};
+            bins valid = {3}; bins length = {4}; bins pop = {5};
+        }
+    endgroup
+
+    covergroup packet_offset_cg with function sample(bit [2:0] kind, bit [15:0] offset);
+        option.per_instance = 1;
+        width: coverpoint kind { bins byte_read = {0}; bins half_read = {1}; bins word_read = {2}; }
+        location: coverpoint offset {
+            bins first = {0}; bins unaligned = {[1:3]}; bins body = {[4:1517]};
+            bins end_of_ethernet = {[1518:2047]}; bins beyond = {[2048:$]};
+        }
+        width_location: cross width, location;
     endgroup
 
     covergroup wait_cg with function sample(bit is_data, int unsigned wait_cycles);
@@ -57,7 +71,7 @@ class ns_cpu_coverage extends uvm_subscriber #(ns_retire_item);
 
     function new(string name, uvm_component parent);
         super.new(name, parent);
-        retire_cg = new(); wait_cg = new(); fault_cg = new();
+        retire_cg = new(); packet_offset_cg = new(); wait_cg = new(); fault_cg = new();
         reset_cg = new(); rollover_cg = new();
     endfunction
     function void build_phase(uvm_phase phase);
@@ -68,6 +82,8 @@ class ns_cpu_coverage extends uvm_subscriber #(ns_retire_item);
     function void write(ns_retire_item tr);
         retire_cg.sample(tr.inst[6:0], tr.inst[14:12], tr.next_pc != tr.pc + 32'd4,
                          tr.reg_write ? tr.rd : 0);
+        if (tr.inst[6:0] == 7'h0b && tr.inst[14:12] <= 2)
+            packet_offset_cg.sample(tr.inst[14:12], tr.pkt_offset[15:0]);
     endfunction
     task run_phase(uvm_phase phase);
         forever begin

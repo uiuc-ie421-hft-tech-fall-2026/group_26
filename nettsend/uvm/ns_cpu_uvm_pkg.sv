@@ -3,6 +3,9 @@ package ns_cpu_uvm_pkg;
     timeprecision 1ps;
     import uvm_pkg::*;
     `include "uvm_macros.svh"
+    `uvm_analysis_imp_decl(_mem)
+    `uvm_analysis_imp_decl(_pkt)
+    `uvm_analysis_imp_decl(_ret)
 
     // A retirement record is deliberately based on the documented core_trace_t
     // contract, rather than re-decoding instructions in the testbench.
@@ -222,14 +225,155 @@ package ns_cpu_uvm_pkg;
         function new(string name = "ns_memory_cfg"); super.new(name); endfunction
     endclass
 
+    // Packet frames are supplied by a later test or sequence. No sequence is
+    // installed by this environment, so existing tests see an empty window.
+    class ns_packet_item extends uvm_sequence_item;
+        rand byte unsigned data[];
+        constraint frame_size { data.size() inside {[1:2048]}; }
+        `uvm_object_utils(ns_packet_item)
+        function new(string name = "ns_packet_item"); super.new(name); endfunction
+    endclass
+
+    class ns_packet_sequencer extends uvm_sequencer #(ns_packet_item);
+        `uvm_component_utils(ns_packet_sequencer)
+        function new(string name, uvm_component parent); super.new(name, parent); endfunction
+    endclass
+
+    class ns_packet_driver extends uvm_driver #(ns_packet_item);
+        `uvm_component_utils(ns_packet_driver)
+        virtual ns_cpu_if vif;
+        function new(string name, uvm_component parent); super.new(name, parent); endfunction
+        function void build_phase(uvm_phase phase);
+            super.build_phase(phase);
+            if (!uvm_config_db#(virtual ns_cpu_if)::get(this, "", "vif", vif))
+                `uvm_fatal("NOVIF", "packet driver requires ns_cpu_if")
+        endfunction
+        function void load_frame(ns_packet_item item);
+            if (vif.packet_count >= vif.MAX_PACKET_FRAMES)
+                `uvm_fatal("PKT_CAPACITY", "packet fixture is full")
+            if (item.data.size() > vif.MAX_PACKET_BYTES)
+                `uvm_fatal("PKT_SIZE", "packet exceeds fixture capacity")
+            for (int unsigned i = 0; i < item.data.size(); i++)
+                vif.load_packet_byte(vif.packet_count, i, item.data[i]);
+            vif.publish_packet(item.data.size());
+        endfunction
+        task run_phase(uvm_phase phase);
+            ns_packet_item item;
+            forever begin
+                seq_item_port.get_next_item(item);
+                load_frame(item);
+                seq_item_port.item_done();
+            end
+        endtask
+    endclass
+
+    class ns_packet_event extends uvm_sequence_item;
+        logic [63:0] order;
+        logic [15:0] addr, length;
+        logic [31:0] data;
+        bit valid, read_event, pop_event;
+        `uvm_object_utils(ns_packet_event)
+        function new(string name = "ns_packet_event"); super.new(name); endfunction
+    endclass
+
+    class ns_packet_monitor extends uvm_monitor;
+        `uvm_component_utils(ns_packet_monitor)
+        virtual ns_cpu_if vif;
+        uvm_analysis_port #(ns_packet_event) ap;
+        function new(string name, uvm_component parent);
+            super.new(name, parent); ap = new("ap", this);
+        endfunction
+        function void build_phase(uvm_phase phase);
+            super.build_phase(phase);
+            if (!uvm_config_db#(virtual ns_cpu_if)::get(this, "", "vif", vif))
+                `uvm_fatal("NOVIF", "packet monitor requires ns_cpu_if")
+        endfunction
+        task run_phase(uvm_phase phase);
+            ns_packet_event item;
+            forever begin
+                @(posedge vif.clk);
+                if (!vif.rst && (vif.event_pkt_read || vif.event_pkt_pop)) begin
+                    item = ns_packet_event::type_id::create("item", this);
+                    item.order = vif.event_pkt_order;
+                    item.addr = vif.pkt_addr;
+                    item.data = vif.pkt_rdata;
+                    item.valid = vif.pkt_valid;
+                    item.length = vif.pkt_len;
+                    item.read_event = vif.event_pkt_read;
+                    item.pop_event = vif.event_pkt_pop;
+                    ap.write(item);
+                end
+            end
+        endtask
+    endclass
+
+    class ns_packet_agent extends uvm_agent;
+        `uvm_component_utils(ns_packet_agent)
+        ns_packet_sequencer sequencer;
+        ns_packet_driver driver;
+        ns_packet_monitor monitor;
+        function new(string name, uvm_component parent); super.new(name, parent); endfunction
+        function void build_phase(uvm_phase phase);
+            super.build_phase(phase);
+            monitor = ns_packet_monitor::type_id::create("monitor", this);
+            if (get_is_active() == UVM_ACTIVE) begin
+                sequencer = ns_packet_sequencer::type_id::create("sequencer", this);
+                driver = ns_packet_driver::type_id::create("driver", this);
+            end
+        endfunction
+        function void connect_phase(uvm_phase phase);
+            if (get_is_active() == UVM_ACTIVE)
+                driver.seq_item_port.connect(sequencer.seq_item_export);
+        endfunction
+    endclass
+
+    class ns_memory_event extends uvm_sequence_item;
+        logic [31:0] addr, wdata, rdata;
+        logic [3:0] rmask, wmask;
+        bit error;
+        `uvm_object_utils(ns_memory_event)
+        function new(string name = "ns_memory_event"); super.new(name); endfunction
+    endclass
+
+    class ns_data_monitor extends uvm_monitor;
+        `uvm_component_utils(ns_data_monitor)
+        virtual ns_cpu_if vif;
+        uvm_analysis_port #(ns_memory_event) ap;
+        function new(string name, uvm_component parent);
+            super.new(name, parent); ap = new("ap", this);
+        endfunction
+        function void build_phase(uvm_phase phase);
+            super.build_phase(phase);
+            if (!uvm_config_db#(virtual ns_cpu_if)::get(this, "", "vif", vif))
+                `uvm_fatal("NOVIF", "data monitor requires ns_cpu_if")
+        endfunction
+        task run_phase(uvm_phase phase);
+            ns_memory_event item;
+            forever begin
+                @(posedge vif.clk);
+                if (!vif.rst && vif.dmem_resp) begin
+                    item = ns_memory_event::type_id::create("item", this);
+                    item.addr = vif.dmem_addr;
+                    item.rmask = vif.dmem_rmask;
+                    item.wmask = vif.dmem_wmask;
+                    item.wdata = vif.dmem_wdata;
+                    item.rdata = vif.dmem_rdata;
+                    item.error = vif.dmem_error;
+                    ap.write(item);
+                end
+            end
+        endtask
+    endclass
+
     // Active responder for either of the current simple request/response ports.
     // Its byte-addressed store is public so a test can preload instructions and
     // data without relying on a simulator-specific memory backdoor.
-    class ns_memory_agent extends uvm_component;
+    class ns_memory_agent extends uvm_agent;
         `uvm_component_utils(ns_memory_agent)
         virtual ns_cpu_if vif;
         ns_memory_cfg cfg;
         bit is_imem;
+        ns_data_monitor monitor;
         typedef longint unsigned address_t;
         protected byte unsigned memory[address_t];
         protected bit pending;
@@ -242,6 +386,7 @@ package ns_cpu_uvm_pkg;
         endfunction
         function void build_phase(uvm_phase phase);
             super.build_phase(phase);
+            if (!is_imem) monitor = ns_data_monitor::type_id::create("monitor", this);
             if (!uvm_config_db#(virtual ns_cpu_if)::get(this, "", "vif", vif))
                 `uvm_fatal("NOVIF", "ns_cpu_if was not configured")
             if (!uvm_config_db#(ns_memory_cfg)::get(this, "", "cfg", cfg))
@@ -344,6 +489,7 @@ package ns_cpu_uvm_pkg;
         endtask
     endclass
 
+    `include "ns_cpu_effect_scoreboard.svh"
     `include "ns_cpu_coverage.svh"
 
     class ns_imem_agent extends ns_memory_agent;
@@ -366,8 +512,10 @@ package ns_cpu_uvm_pkg;
         ns_in_order_scoreboard scoreboard;
         ns_iss_logger iss_logger;
         ns_cpu_coverage coverage;
+        ns_cpu_effect_scoreboard effect_scoreboard;
         ns_imem_agent imem_agent;
         ns_dmem_agent dmem_agent;
+        ns_packet_agent packet_agent;
         function new(string name, uvm_component parent); super.new(name, parent); endfunction
         function void build_phase(uvm_phase phase);
             super.build_phase(phase);
@@ -375,13 +523,18 @@ package ns_cpu_uvm_pkg;
             scoreboard = ns_in_order_scoreboard::type_id::create("scoreboard", this);
             iss_logger = ns_iss_logger::type_id::create("iss_logger", this);
             coverage = ns_cpu_coverage::type_id::create("coverage", this);
+            effect_scoreboard = ns_cpu_effect_scoreboard::type_id::create("effect_scoreboard", this);
             imem_agent = ns_imem_agent::type_id::create("imem_agent", this);
             dmem_agent = ns_dmem_agent::type_id::create("dmem_agent", this);
+            packet_agent = ns_packet_agent::type_id::create("packet_agent", this);
         endfunction
         function void connect_phase(uvm_phase phase);
             retire_mon.ap.connect(scoreboard.actual_ap);
             retire_mon.ap.connect(iss_logger.actual_ap);
             retire_mon.ap.connect(coverage.analysis_export);
+            retire_mon.ap.connect(effect_scoreboard.retire_ap);
+            dmem_agent.monitor.ap.connect(effect_scoreboard.mem_ap);
+            packet_agent.monitor.ap.connect(effect_scoreboard.pkt_ap);
         endfunction
     endclass
 

@@ -65,15 +65,15 @@ module ns_cpu_tb;
     assign vif.event_csr_address = events.csr_address;
     assign vif.event_ticket_enqueue = events.ticket_enqueue;
 
-    // These tests use an empty legacy packet window.
-    assign vif.pkt_valid = 0;
-    assign vif.pkt_len = 0;
-    assign vif.pkt_rdata = 0;
+    // The packet interface starts empty. Packet items can be supplied through
+    // env.packet_agent.sequencer by tests added later.
     initial begin
+        string test_name = "ns_cpu_test";
         vif.rst = 1;
         uvm_config_db#(virtual ns_cpu_if)::set(null, "uvm_test_top*", "vif", vif);
         uvm_config_db#(logic [63:0])::set(null, "uvm_test_top", "cycle_reset_value", CYCLE_RESET_VALUE);
         uvm_config_db#(logic [63:0])::set(null, "uvm_test_top", "instret_reset_value", INSTRET_RESET_VALUE);
-        run_test("ns_cpu_test");
+        void'($value$plusargs("UVM_TESTNAME=%s", test_name));
+        run_test(test_name);
     end
 endmodule

@@ -1,9 +1,14 @@
 # UVM verification environment
 
-This directory starts a UVM environment for the **implemented, in-order
-`cpu_pipeline`**, not the future version-1 packet engine.  The latter has a
-specified ready/valid protocol but does not yet exist in RTL; pretending to
-drive it would create an unverifiable environment.
+This directory contains a UVM environment for the implemented, in-order
+`cpu_pipeline`. It covers RV32I and the implemented legacy packet-window ISA
+extension. The separate version-1 ready/valid packet engine is not wired into
+this RTL.
+
+The environment has instruction and data memory responders, a packet agent
+with sequencer/driver/monitor, a retirement monitor, an in-order scoreboard,
+an effect scoreboard, functional coverage, a UVM ISS logger, and the RTL
+contract checker. No packet or CPU instruction sequence is installed yet.
 
 ## Work split
 
@@ -35,9 +40,10 @@ make lint-core check-uvm test-uvm-smoke
 The setup script uses `.tools/` for both source checkouts and the Verilator
 installation; the Makefile selects that Verilator automatically. The first
 setup needs GitHub access and C++ build tools. The smoke target builds
-`sim/obj_uvm_verilator/Vns_cpu_tb`, runs the `dependencies` program with seed 1,
-checks UVM error and fatal counts, and compares its retirement trace with the
-ISS. Results are under `sim/obj_uvm_cases/dependencies/seed_1/`.
+`sim/obj_uvm_verilator/Vns_cpu_tb`, runs the `dependencies` program with seed 1
+and a small packet ISA program with seed 3, checks UVM error and fatal counts,
+and compares both retirement traces with the ISS. Results are under
+`sim/obj_uvm_cases/`.
 
 This build uses `UVM_NO_DPI`, which avoids a separate UVM DPI build but limits
 UVM regular-expression and backdoor features. The current pipeline smoke test
@@ -127,8 +133,21 @@ discard the interrupted epoch and compare the restarted one.
 `ns_cpu_tb.sv` wires the pipeline to the UVM environment. `ns_cpu_test` loads a
 word-per-line hex program, varies memory latency by seed, can inject one exact
 instruction or data bus error, and stops at a fault or retired `jal x0,0`.
-It bounds each run with a timeout. The top currently provides an empty legacy
-packet window; the generated suite does not exercise packet data.
+It bounds each run with a timeout. The packet window starts empty; the
+generated suite does not exercise packet data. A test can preload one raw
+frame with `+PKT=frame.bin`. A future sequence can send `ns_packet_item`
+objects through `env.packet_agent.sequencer`. The packet driver also exposes
+`load_frame(item)` for setup before reset release. Each item has constrained
+random bytes and a length of 1 to 2048 bytes. The fixture stores up to 16
+frames and resets the current frame index on CPU reset. Packet reads beyond a
+frame's length return zero.
+
+The effect scoreboard compares data-bus completions with retirement records,
+correlates packet read/POP events by order, and checks all six implemented
+packet operations (byte, halfword, word, valid, length, POP) against the frame
+fixture. The offline ISS comparison checks the full instruction stream. Packet
+operation and offset bins are sampled from retired instructions. No instruction
+sequence or coverage closure target is defined until test scenarios are set.
 
 The top also instantiates `sim/core_checker.sv`, which independently counts
 cycles and retirements and correlates memory and packet completion events with

@@ -1,7 +1,9 @@
-// Passive verification interface for the current (legacy packet-window) CPU.
+// Verification interface for the current (legacy packet-window) CPU.
 // Instantiate this interface in a UVM top and connect its signals directly to
 // cpu_pipeline.  The response-side signals are driven by memory/packet agents.
 interface ns_cpu_if(input logic clk);
+    localparam int MAX_PACKET_FRAMES = 16;
+    localparam int MAX_PACKET_BYTES = 2048;
     logic rst;
 
     logic [31:0] imem_addr;
@@ -23,6 +25,41 @@ interface ns_cpu_if(input logic clk);
     logic        pkt_pop;
     logic [15:0] pkt_addr;
     logic [31:0] pkt_rdata;
+    byte unsigned packet_bytes [MAX_PACKET_FRAMES][MAX_PACKET_BYTES];
+    int unsigned packet_lengths [MAX_PACKET_FRAMES];
+    int unsigned packet_count = 0;
+    int unsigned packet_cursor = 0;
+
+    function automatic byte unsigned packet_byte(int unsigned frame, int unsigned offset);
+        if (frame >= packet_count || offset >= packet_lengths[frame] ||
+            offset >= MAX_PACKET_BYTES) return 0;
+        return packet_bytes[frame][offset];
+    endfunction
+
+    function automatic void load_packet_byte(int unsigned frame, int unsigned offset,
+                                              byte unsigned value);
+        if (frame < MAX_PACKET_FRAMES && offset < MAX_PACKET_BYTES)
+            packet_bytes[frame][offset] = value;
+    endfunction
+
+    function automatic void publish_packet(int unsigned length);
+        if (packet_count < MAX_PACKET_FRAMES && length <= MAX_PACKET_BYTES) begin
+            packet_lengths[packet_count] = length;
+            packet_count++;
+        end
+    endfunction
+
+    assign pkt_valid = packet_cursor < packet_count;
+    assign pkt_len = pkt_valid ? 16'(packet_lengths[packet_cursor]) : 16'd0;
+    always_comb begin
+        pkt_rdata = '0;
+        for (int i = 0; i < 4; i++)
+            pkt_rdata[8*i +: 8] = packet_byte(packet_cursor, int'(pkt_addr) + i);
+    end
+    always_ff @(posedge clk) begin
+        if (rst) packet_cursor <= 0;
+        else if (pkt_pop && pkt_valid) packet_cursor <= packet_cursor + 1;
+    end
 
     logic        halted;
     logic [2:0]  fault_code;

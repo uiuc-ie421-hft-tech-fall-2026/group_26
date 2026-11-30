@@ -160,7 +160,7 @@ check-uvm: check-verilator
 	@test -f "$(UVM_HOME)/src/uvm_pkg.sv" || { echo "missing UVM library: $(UVM_HOME)"; exit 1; }
 	$(VERILATOR) --lint-only $(UVM_VL_FLAGS) $(UVM_SRCS)
 
-sim/obj_uvm_verilator/Vns_cpu_tb: $(UVM_SRCS) uvm/ns_cpu_coverage.svh uvm/ns_cpu_tests.svh | check-verilator
+sim/obj_uvm_verilator/Vns_cpu_tb: $(UVM_SRCS) uvm/ns_cpu_coverage.svh uvm/ns_cpu_effect_scoreboard.svh uvm/ns_cpu_tests.svh | check-verilator
 	$(VERILATOR) --binary $(UVM_VL_FLAGS) -j 8 -Mdir sim/obj_uvm_verilator $(UVM_SRCS)
 
 build-uvm-verilator: sim/obj_uvm_verilator/Vns_cpu_tb

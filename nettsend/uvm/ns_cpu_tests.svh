@@ -4,6 +4,7 @@ class ns_cpu_test extends uvm_test;
     virtual ns_cpu_if vif;
     ns_memory_cfg icfg, dcfg;
     string program_path, reset_mode = "none";
+    string packet_path;
     int unsigned seed = 1, timeout_cycles = 30000;
     logic [63:0] cycle_reset_value, instret_reset_value;
 
@@ -17,6 +18,7 @@ class ns_cpu_test extends uvm_test;
         void'($value$plusargs("SEED=%d", seed));
         void'($value$plusargs("TIMEOUT=%d", timeout_cycles));
         void'($value$plusargs("RESET_MODE=%s", reset_mode));
+        void'($value$plusargs("PKT=%s", packet_path));
         if (reset_mode != "none" && reset_mode != "fetch" && reset_mode != "memory")
             `uvm_fatal("RESET_MODE", "expected none, fetch, or memory")
         icfg = ns_memory_cfg::type_id::create("icfg");
@@ -59,10 +61,32 @@ class ns_cpu_test extends uvm_test;
         $fclose(fd);
     endtask
 
+    task load_packet_file();
+        int fd, ch;
+        byte unsigned bytes[$];
+        ns_packet_item item;
+        if (packet_path == "") return;
+        fd = $fopen(packet_path, "rb");
+        if (!fd) `uvm_fatal("PACKET", $sformatf("cannot open %s", packet_path))
+        while (1) begin
+            ch = $fgetc(fd);
+            if (ch < 0) break;
+            if (bytes.size() >= vif.MAX_PACKET_BYTES)
+                `uvm_fatal("PACKET", "packet image exceeds fixture capacity")
+            bytes.push_back(8'(ch));
+        end
+        $fclose(fd);
+        item = ns_packet_item::type_id::create("packet_image");
+        item.data = new[bytes.size()];
+        foreach (item.data[i]) item.data[i] = bytes[i];
+        env.packet_agent.driver.load_frame(item);
+    endtask
+
     task run_phase(uvm_phase phase);
         bit finished = 0;
         phase.raise_objection(this);
         load_program();
+        load_packet_file();
         repeat (4) @(posedge vif.clk);
         @(negedge vif.clk); #1 vif.rst = 0;
         fork : run_or_timeout
