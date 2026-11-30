@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Generate directed/random UVM programs and optionally run them with Questa."""
+"""Generate directed/random UVM programs and optionally run them with Verilator."""
 import argparse
-import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -11,6 +11,8 @@ from rv32i_iss import RESET_PC
 from test_core_contract import random_program
 
 ROOT = Path(__file__).resolve().parents[1]
+NORMAL_BINARY = ROOT / "sim/obj_uvm_verilator/Vns_cpu_tb"
+ROLLOVER_BINARY = ROOT / "sim/obj_uvm_verilator_rollover/Vns_cpu_tb"
 
 
 def cases():
@@ -48,34 +50,26 @@ def run_command(command, **kwargs):
 
 
 def run_suite(out, generated, seeds):
-    uvm_home = os.environ.get("UVM_HOME")
-    if not uvm_home or not (Path(uvm_home) / "src/uvm_macros.svh").is_file():
-        raise ValueError("set UVM_HOME to the Questa UVM installation containing src/uvm_macros.svh")
-    work = out / "work"
-    if not work.exists():
-        run_command(["vlib", work], cwd=ROOT)
-    sources = ["rtl/pkg/nettsend_v1_pkg.sv", "rtl/pkg/types.sv", "rtl/regfile.sv",
-               "rtl/cpu_pipeline.sv", "sim/core_checker.sv", "uvm/ns_cpu_if.sv",
-               "uvm/ns_cpu_uvm_pkg.sv", "uvm/ns_cpu_tb.sv"]
-    run_command(["vlog", "-sv", "-cover", "bcesft", "-work", work, "-L", "uvm",
-                 f"+incdir+{uvm_home}/src", "+incdir+uvm", *sources], cwd=ROOT)
+    run_command(["make", "build-uvm-verilator", "build-uvm-verilator-rollover"], cwd=ROOT)
     for name, folder, image, options in generated:
         for seed in seeds:
             case_dir = folder / f"seed_{seed}"
             case_dir.mkdir(exist_ok=True)
-            command = ["vsim", "-c", "-coverage", "-onfinish", "stop", "-lib", work, "-L", "uvm"]
-            if options.get("rollover"):
-                command += ["-gCYCLE_RESET_VALUE=64'h00000000fffffff0", "-gINSTRET_RESET_VALUE=64'h00000000fffffffc"]
-            command += ["ns_cpu_tb", f"+PROG={image}", f"+SEED={seed}",
-                        f"+RESET_MODE={options.get('reset', 'none')}"]
+            binary = ROLLOVER_BINARY if options.get("rollover") else NORMAL_BINARY
+            command = [str(binary), f"+PROG={image}", f"+SEED={seed}",
+                       f"+RESET_MODE={options.get('reset', 'none')}"]
             for key, plusarg in (("imem_fault", "IMEM_FAULT"), ("dmem_fault", "DMEM_FAULT")):
                 if key in options:
                     command.append(f"+{plusarg}={options[key]:08x}")
-            command += ["-do", "run -all; coverage save coverage.ucdb; quit -f"]
+            command += ["+verilator+coverage+file+coverage.dat"]
             result = subprocess.run(command, cwd=case_dir, text=True, capture_output=True, timeout=120)
-            (case_dir / "simulation.log").write_text(result.stdout + result.stderr)
-            if result.returncode or "UVM_ERROR :    0" not in result.stdout or "UVM_FATAL :    0" not in result.stdout:
+            log = result.stdout + result.stderr
+            (case_dir / "simulation.log").write_text(log)
+            if result.returncode or not re.search(r"UVM_ERROR\s*:\s*0\b", log) or \
+                    not re.search(r"UVM_FATAL\s*:\s*0\b", log):
                 raise RuntimeError(f"{name} seed {seed}: simulation failed; see {case_dir / 'simulation.log'}")
+            if not (case_dir / "coverage.dat").is_file():
+                raise RuntimeError(f"{name} seed {seed}: missing Verilator coverage.dat")
             compare = [sys.executable, ROOT / "tools/compare_uvm_iss.py", "--mem", image]
             for key in ("imem_fault", "dmem_fault"):
                 if key in options:
@@ -89,7 +83,7 @@ def run_suite(out, generated, seeds):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=ROOT / "sim/obj_uvm")
-    parser.add_argument("--run", action="store_true", help="compile and run with Questa")
+    parser.add_argument("--run", action="store_true", help="compile and run with Verilator")
     parser.add_argument("--seeds", nargs="+", type=int, default=[1, 7, 23])
     args = parser.parse_args()
     try:

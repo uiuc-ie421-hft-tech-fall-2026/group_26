@@ -91,7 +91,7 @@ UVM_SRCS := \
 	rtl/regfile.sv rtl/cpu_pipeline.sv sim/core_checker.sv \
 	uvm/ns_cpu_if.sv uvm/ns_cpu_uvm_pkg.sv uvm/ns_cpu_tb.sv
 
-UVM_VL_FLAGS := --timing --assert --top-module ns_cpu_tb \
+UVM_VL_FLAGS := --timing --assert --coverage-user --top-module ns_cpu_tb \
 	-Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD \
 	+define+UVM_NO_DPI +incdir+$(UVM_HOME)/src +incdir+uvm
 
@@ -113,7 +113,7 @@ ASM_HEX := $(ASM_SRC:.s=.hex)
 .PHONY: all tools fixtures check host riscv asm sim check-verilator check-cache \
 	contract contract-check test-contract test-build test-host test-memory-models test-core-contract lint-core \
 	test-pipeline test-icache test-dcache test-integration bench test \
-	check-uvm build-uvm-verilator test-uvm-smoke clean
+	check-uvm build-uvm-verilator build-uvm-verilator-rollover test-uvm-smoke test-uvm-sequences test-uvm-suite clean
 
 all: tools fixtures host riscv asm sim
 
@@ -160,13 +160,27 @@ check-uvm: check-verilator
 	@test -f "$(UVM_HOME)/src/uvm_pkg.sv" || { echo "missing UVM library: $(UVM_HOME)"; exit 1; }
 	$(VERILATOR) --lint-only $(UVM_VL_FLAGS) $(UVM_SRCS)
 
-sim/obj_uvm_verilator/Vns_cpu_tb: $(UVM_SRCS) uvm/ns_cpu_coverage.svh uvm/ns_cpu_effect_scoreboard.svh uvm/ns_cpu_tests.svh | check-verilator
+sim/obj_uvm_verilator/Vns_cpu_tb: Makefile $(UVM_SRCS) uvm/ns_cpu_coverage.svh uvm/ns_cpu_effect_scoreboard.svh uvm/ns_cpu_sequences.svh uvm/ns_cpu_tests.svh | check-verilator
 	$(VERILATOR) --binary $(UVM_VL_FLAGS) -j 8 -Mdir sim/obj_uvm_verilator $(UVM_SRCS)
 
 build-uvm-verilator: sim/obj_uvm_verilator/Vns_cpu_tb
 
+sim/obj_uvm_verilator_rollover/Vns_cpu_tb: Makefile $(UVM_SRCS) uvm/ns_cpu_coverage.svh uvm/ns_cpu_effect_scoreboard.svh uvm/ns_cpu_sequences.svh uvm/ns_cpu_tests.svh | check-verilator
+	$(VERILATOR) --binary $(UVM_VL_FLAGS) -j 8 \
+		-GCYCLE_RESET_VALUE=64\'h00000000fffffff0 -GINSTRET_RESET_VALUE=64\'h00000000fffffffc \
+		-Mdir sim/obj_uvm_verilator_rollover $(UVM_SRCS)
+
+build-uvm-verilator-rollover: sim/obj_uvm_verilator_rollover/Vns_cpu_tb
+
 test-uvm-smoke: build-uvm-verilator
 	$(PYTHON) tools/run_uvm_verilator.py
+
+test-uvm-sequences: build-uvm-verilator
+	$(PYTHON) tools/run_uvm_sequences.py
+
+test-uvm-suite:
+	$(PYTHON) tools/run_uvm_suite.py --run
+	$(PYTHON) tools/run_uvm_sequences.py
 
 test-core-contract: contract-check check-verilator lint-core
 	$(PYTHON) -m unittest discover -s tests -p 'test_iss.py' -v

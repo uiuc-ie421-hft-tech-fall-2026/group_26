@@ -5,6 +5,7 @@ class ns_cpu_test extends uvm_test;
     ns_memory_cfg icfg, dcfg;
     string program_path, reset_mode = "none";
     string packet_path;
+    bit sequence_mode = 0;
     int unsigned seed = 1, timeout_cycles = 30000;
     logic [63:0] cycle_reset_value, instret_reset_value;
 
@@ -13,7 +14,7 @@ class ns_cpu_test extends uvm_test;
         super.build_phase(phase);
         if (!uvm_config_db#(virtual ns_cpu_if)::get(this, "", "vif", vif))
             `uvm_fatal("NOVIF", "test requires ns_cpu_if")
-        if (!$value$plusargs("PROG=%s", program_path))
+        if (!sequence_mode && !$value$plusargs("PROG=%s", program_path))
             `uvm_fatal("PROGRAM", "provide +PROG=<word-hex file>")
         void'($value$plusargs("SEED=%d", seed));
         void'($value$plusargs("TIMEOUT=%d", timeout_cycles));
@@ -82,11 +83,18 @@ class ns_cpu_test extends uvm_test;
         env.packet_agent.driver.load_frame(item);
     endtask
 
+    virtual task run_program_sequence();
+        `uvm_fatal("SEQUENCE", "sequence test did not select a program sequence")
+    endtask
+
     task run_phase(uvm_phase phase);
         bit finished = 0;
         phase.raise_objection(this);
-        load_program();
-        load_packet_file();
+        if (sequence_mode) run_program_sequence();
+        else begin
+            load_program();
+            load_packet_file();
+        end
         repeat (4) @(posedge vif.clk);
         @(negedge vif.clk); #1 vif.rst = 0;
         fork : run_or_timeout
@@ -116,5 +124,44 @@ class ns_cpu_test extends uvm_test;
         if (!finished) `uvm_fatal("TIMEOUT", "CPU did not halt or retire the terminator")
         @(negedge vif.clk); #1;
         phase.drop_objection(this);
+    endtask
+endclass
+
+class ns_rv32_sequence_test extends ns_cpu_test;
+    `uvm_component_utils(ns_rv32_sequence_test)
+    function new(string name, uvm_component parent);
+        super.new(name, parent); sequence_mode = 1;
+    endfunction
+    virtual task run_program_sequence();
+        ns_rv32_sequence seq;
+        seq = ns_rv32_sequence::type_id::create("seq");
+        seq.seed = seed;
+        seq.start(env.virtual_sequencer);
+    endtask
+endclass
+
+class ns_packet_sequence_test extends ns_cpu_test;
+    `uvm_component_utils(ns_packet_sequence_test)
+    function new(string name, uvm_component parent);
+        super.new(name, parent); sequence_mode = 1;
+    endfunction
+    virtual task run_program_sequence();
+        ns_packet_isa_sequence seq;
+        seq = ns_packet_isa_sequence::type_id::create("seq");
+        seq.seed = seed;
+        seq.start(env.virtual_sequencer);
+    endtask
+endclass
+
+class ns_mixed_sequence_test extends ns_cpu_test;
+    `uvm_component_utils(ns_mixed_sequence_test)
+    function new(string name, uvm_component parent);
+        super.new(name, parent); sequence_mode = 1;
+    endfunction
+    virtual task run_program_sequence();
+        ns_mixed_isa_sequence seq;
+        seq = ns_mixed_isa_sequence::type_id::create("seq");
+        seq.seed = seed;
+        seq.start(env.virtual_sequencer);
     endtask
 endclass

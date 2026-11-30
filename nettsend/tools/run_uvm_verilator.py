@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one pipeline UVM test with the local Verilator binary and compare with the ISS."""
+"""Run RV32I and packet smoke tests with Verilator and compare with the ISS."""
 
 from pathlib import Path
 import re

@@ -8,7 +8,8 @@ this RTL.
 The environment has instruction and data memory responders, a packet agent
 with sequencer/driver/monitor, a retirement monitor, an in-order scoreboard,
 an effect scoreboard, functional coverage, a UVM ISS logger, and the RTL
-contract checker. No packet or CPU instruction sequence is installed yet.
+contract checker. Three UVM program sequences exercise RV32I, packet ISA, and
+both instruction sets interleaved.
 
 ## Work split
 
@@ -19,7 +20,7 @@ contract checker. No packet or CPU instruction sequence is installed yet.
    reference memory.
 3. **Reference model (implemented offline):** export retirement and CSR timing
    from UVM, then compare them and the final fault against `tools/rv32i_iss.py`.
-4. **Stimulus and coverage (implemented, full suite awaiting simulator validation):**
+4. **Stimulus and coverage (implemented):**
    legal/illegal RV32I programs, stalls, redirects, reset interruption, CSR
    rollover, and covergroups/crosses.
 5. **Version-1 migration (preparation):** a standalone passive protocol
@@ -47,9 +48,8 @@ and compares both retirement traces with the ISS. Results are under
 
 This build uses `UVM_NO_DPI`, which avoids a separate UVM DPI build but limits
 UVM regular-expression and backdoor features. The current pipeline smoke test
-does not use those features. Verilator is a two-state simulator, so this test
-does not verify X/Z behavior. The generated full suite below still uses Questa;
-only the one-case Verilator smoke run is automated here.
+does not use those features. Verilator is a two-state simulator, so these tests
+do not verify X/Z behavior. The smoke and full-suite runners both use Verilator.
 
 ## Part 1 integration
 
@@ -133,9 +133,8 @@ discard the interrupted epoch and compare the restarted one.
 `ns_cpu_tb.sv` wires the pipeline to the UVM environment. `ns_cpu_test` loads a
 word-per-line hex program, varies memory latency by seed, can inject one exact
 instruction or data bus error, and stops at a fault or retired `jal x0,0`.
-It bounds each run with a timeout. The packet window starts empty; the
-generated suite does not exercise packet data. A test can preload one raw
-frame with `+PKT=frame.bin`. A future sequence can send `ns_packet_item`
+It bounds each run with a timeout. The packet window starts empty in the
+image-based tests. A test can preload one raw frame with `+PKT=frame.bin`. A sequence can send `ns_packet_item`
 objects through `env.packet_agent.sequencer`. The packet driver also exposes
 `load_frame(item)` for setup before reset release. Each item has constrained
 random bytes and a length of 1 to 2048 bytes. The fixture stores up to 16
@@ -146,8 +145,29 @@ The effect scoreboard compares data-bus completions with retirement records,
 correlates packet read/POP events by order, and checks all six implemented
 packet operations (byte, halfword, word, valid, length, POP) against the frame
 fixture. The offline ISS comparison checks the full instruction stream. Packet
-operation and offset bins are sampled from retired instructions. No instruction
-sequence or coverage closure target is defined until test scenarios are set.
+operation and offset bins are sampled from retired instructions.
+
+## UVM instruction sequences
+
+The virtual sequencer connects program sequences to instruction/data memory and
+the packet agent. `ns_rv32_sequence` covers legal RV32I arithmetic, loads,
+stores, branches in both directions, jumps, FENCE, and counter CSR reads with
+constrained random operands. `ns_packet_isa_sequence` covers all six packet
+operations across two randomized frames, including reads at frame boundaries
+and an empty window. `ns_mixed_isa_sequence` alternates packet and RV32I
+instructions and uses packet results in arithmetic, memory, and control flow.
+Each sequence writes `sequence_program.hex`; packet sequences also write
+`sequence_packet_0.bin` and `sequence_packet_1.bin` for the ISS comparison.
+
+```sh
+make test-uvm-sequences
+# or select seeds:
+python3 tools/run_uvm_sequences.py --seeds 1 7 23
+```
+
+The runner checks UVM errors, verifies that the requested instruction families
+actually retired, compares each run with the ISS, and stores `coverage.dat`.
+`make test-uvm-suite` runs the existing program suite and these sequence tests.
 
 The top also instantiates `sim/core_checker.sv`, which independently counts
 cycles and retirements and correlates memory and packet completion events with
@@ -162,18 +182,19 @@ python3 tools/run_uvm_suite.py
 python3 -m unittest discover -s tests -p 'test_uvm*.py' -v
 ```
 
-To compile and run with Questa, put `vlib`, `vlog`, and `vsim` on `PATH`, set
-`UVM_HOME` to a matching UVM installation with `src/uvm_macros.svh`, and ensure
-the precompiled `uvm` library is mapped in Questa. Then run:
+To compile and run the full suite with Verilator, use:
 
 ```sh
+make test-uvm-suite
+# or choose seeds:
 python3 tools/run_uvm_suite.py --run --seeds 1 7 23
 ```
 
-The script compiles the harness, runs each program and seed in a separate
+The script builds the standard and near-rollover Verilator binaries, then runs
+each program and seed in a separate
 directory under `sim/obj_uvm`, and runs the ISS comparison after each
 simulation. Each directory contains a simulation log, the three ISS inputs,
-and `coverage.ucdb`. The reset-memory case interrupts a load with initially
+and `coverage.dat` from Verilator user coverage. The reset-memory case interrupts a load with initially
 zero data; restart comparison would need a memory snapshot if a pre-reset
 store had completed. The suite includes memory and fetch reset, faults, and a
 near-rollover counter configuration.
@@ -182,9 +203,7 @@ Coverage is sampled from actual retirement, response, reset, halt, and counter
 signals. It includes opcode and memory widths, branch kind crossed with
 taken/not-taken, instruction/data wait length, reset with outstanding requests,
 fault classes, and low-half counter rollover. Coverage bins describe goals, not
-proof of closure; inspect or merge the UCDB files in the simulator. The
-Verilator smoke target validates compilation and one run, but does not generate
-or merge Questa UCDB coverage files.
+proof of closure; inspect or merge the Verilator `coverage.dat` files as needed.
 
 ## Part 5: version-1 protocol preparation
 

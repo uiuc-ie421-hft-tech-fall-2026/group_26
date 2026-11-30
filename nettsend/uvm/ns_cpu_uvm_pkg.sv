@@ -506,6 +506,15 @@ package ns_cpu_uvm_pkg;
         endfunction
     endclass
 
+    class ns_cpu_virtual_sequencer extends uvm_sequencer #(uvm_sequence_item);
+        `uvm_component_utils(ns_cpu_virtual_sequencer)
+        ns_imem_agent imem_agent;
+        ns_dmem_agent dmem_agent;
+        ns_packet_sequencer packet_sequencer;
+        virtual ns_cpu_if vif;
+        function new(string name, uvm_component parent); super.new(name, parent); endfunction
+    endclass
+
     class ns_cpu_env extends uvm_env;
         `uvm_component_utils(ns_cpu_env)
         ns_retire_monitor retire_mon;
@@ -516,6 +525,7 @@ package ns_cpu_uvm_pkg;
         ns_imem_agent imem_agent;
         ns_dmem_agent dmem_agent;
         ns_packet_agent packet_agent;
+        ns_cpu_virtual_sequencer virtual_sequencer;
         function new(string name, uvm_component parent); super.new(name, parent); endfunction
         function void build_phase(uvm_phase phase);
             super.build_phase(phase);
@@ -527,6 +537,7 @@ package ns_cpu_uvm_pkg;
             imem_agent = ns_imem_agent::type_id::create("imem_agent", this);
             dmem_agent = ns_dmem_agent::type_id::create("dmem_agent", this);
             packet_agent = ns_packet_agent::type_id::create("packet_agent", this);
+            virtual_sequencer = ns_cpu_virtual_sequencer::type_id::create("virtual_sequencer", this);
         endfunction
         function void connect_phase(uvm_phase phase);
             retire_mon.ap.connect(scoreboard.actual_ap);
@@ -535,8 +546,14 @@ package ns_cpu_uvm_pkg;
             retire_mon.ap.connect(effect_scoreboard.retire_ap);
             dmem_agent.monitor.ap.connect(effect_scoreboard.mem_ap);
             packet_agent.monitor.ap.connect(effect_scoreboard.pkt_ap);
+            virtual_sequencer.imem_agent = imem_agent;
+            virtual_sequencer.dmem_agent = dmem_agent;
+            virtual_sequencer.packet_sequencer = packet_agent.sequencer;
+            if (!uvm_config_db#(virtual ns_cpu_if)::get(this, "", "vif", virtual_sequencer.vif))
+                `uvm_fatal("NOVIF", "virtual sequencer requires ns_cpu_if")
         endfunction
     endclass
 
+    `include "ns_cpu_sequences.svh"
     `include "ns_cpu_tests.svh"
 endpackage
