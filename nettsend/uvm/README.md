@@ -14,13 +14,36 @@ drive it would create an unverifiable environment.
    reference memory.
 3. **Reference model (implemented offline):** export retirement and CSR timing
    from UVM, then compare them and the final fault against `tools/rv32i_iss.py`.
-4. **Stimulus and coverage (implemented, awaiting simulator validation):**
+4. **Stimulus and coverage (implemented, full suite awaiting simulator validation):**
    legal/illegal RV32I programs, stalls, redirects, reset interruption, CSR
    rollover, and covergroups/crosses.
 5. **Version-1 migration (preparation):** a standalone passive protocol
    checker and its directed self-test are available. Add packet
    read/release/send agents and connect them when the documented valid/ready
    interfaces are wired into the CPU.
+
+## Verilator setup and smoke test
+
+From `nettsend/`, install Verilator 5.054 and the compatible UVM 2020-3.2
+library within this directory, then compile and run the pipeline UVM top:
+
+```sh
+./tools/setup_verilator.sh
+make lint-core check-uvm test-uvm-smoke
+```
+
+The setup script uses `.tools/` for both source checkouts and the Verilator
+installation; the Makefile selects that Verilator automatically. The first
+setup needs GitHub access and C++ build tools. The smoke target builds
+`sim/obj_uvm_verilator/Vns_cpu_tb`, runs the `dependencies` program with seed 1,
+checks UVM error and fatal counts, and compares its retirement trace with the
+ISS. Results are under `sim/obj_uvm_cases/dependencies/seed_1/`.
+
+This build uses `UVM_NO_DPI`, which avoids a separate UVM DPI build but limits
+UVM regular-expression and backdoor features. The current pipeline smoke test
+does not use those features. Verilator is a two-state simulator, so this test
+does not verify X/Z behavior. The generated full suite below still uses Questa;
+only the one-case Verilator smoke run is automated here.
 
 ## Part 1 integration
 
@@ -37,10 +60,8 @@ uvm_config_db#(virtual ns_cpu_if)::set(null, "uvm_test_top.env*", "vif", vif);
 
 Part 1's retirement monitor is passive. With Part 2 enabled, the memory agents
 own the instruction/data response signals; do not also connect `mem_delay`.
-The packet fixture may still drive the legacy packet-window inputs. A simulator
-with UVM is required; the repository's current Verilator targets do not bundle
-it, so no Makefile target is added yet. This keeps the established regression
-unchanged.
+The packet fixture may still drive the legacy packet-window inputs. The
+Verilator targets compile the locally installed UVM library from source.
 
 ## Part 2: memory responders
 
@@ -142,9 +163,9 @@ Coverage is sampled from actual retirement, response, reset, halt, and counter
 signals. It includes opcode and memory widths, branch kind crossed with
 taken/not-taken, instruction/data wait length, reset with outstanding requests,
 fault classes, and low-half counter rollover. Coverage bins describe goals, not
-proof of closure; inspect or merge the UCDB files in the simulator. Neither the
-UVM compilation nor those coverage results have been validated in this checkout
-because a UVM simulator is unavailable here.
+proof of closure; inspect or merge the UCDB files in the simulator. The
+Verilator smoke target validates compilation and one run, but does not generate
+or merge Questa UCDB coverage files.
 
 ## Part 5: version-1 protocol preparation
 
@@ -167,15 +188,15 @@ The self-test uses synthetic signals and deliberately creates both legal and
 illegal exchanges. For example, with Verilator installed:
 
 ```sh
-verilator --binary --timing --assert -Wno-TIMESCALEMOD \
+PERL5LIB=.tools/perl5 .tools/verilator-install/bin/verilator \
+  --binary --timing --assert -Wno-TIMESCALEMOD \
   --top-module tb_v1_protocol_checker -Mdir sim/obj_v1_protocol \
   rtl/pkg/nettsend_v1_pkg.sv uvm/ns_v1_protocol_checker.sv \
   uvm/tests/tb_v1_protocol_checker.sv
 sim/obj_v1_protocol/Vtb_v1_protocol_checker
 ```
 
-No simulator is installed in this checkout, so this checker and self-test
-have not yet been compiled or run. They do not establish eventual response
+This checker and self-test do not establish eventual response
 liveness, instruction-to-transaction identity, context ownership, packet data
 correctness, send decision priority, enqueue effects, or CPU stale-response
 handling. Those checks require the real endpoints and their observation points.

@@ -34,7 +34,7 @@ class ns_cpu_coverage extends uvm_subscriber #(ns_retire_item);
     covergroup wait_cg with function sample(bit is_data, int unsigned wait_cycles);
         option.per_instance = 1;
         channel: coverpoint is_data { bins instruction = {0}; bins data = {1}; }
-        delay: coverpoint wait_cycles { bins short_wait = {[0:2]}; bins medium = {[3:8]}; bins long_wait = {[9:$]}; }
+        delay: coverpoint wait_cycles { bins short_wait = {[0:2]}; bins medium_wait = {[3:8]}; bins long_wait = {[9:$]}; }
         channel_delay: cross channel, delay;
     endgroup
 

@@ -27,7 +27,9 @@ LD_PATH := ld.lld
 endif
 
 HOST_CC ?= clang
-VERILATOR ?= verilator
+VERILATOR ?= $(if $(wildcard $(ROOT)/.tools/verilator-install/bin/verilator),$(ROOT)/.tools/verilator-install/bin/verilator,verilator)
+UVM_HOME ?= $(ROOT)/.tools/uvm-verilator
+export PERL5LIB := $(ROOT)/.tools/perl5:$(PERL5LIB)
 PYTHON ?= python3
 PIPELINE_SEEDS ?= 1 2 3 5 7 11 13 17 19 23 29 31 37 41 43 47 53 59 61 67
 INTEGRATION_SEEDS ?= 1 2 3 5 7 11 13 17 19 23
@@ -83,6 +85,16 @@ PIPE_SRCS := \
 	rtl/regfile.sv \
 	rtl/cpu_pipeline.sv
 
+UVM_SRCS := \
+	$(UVM_HOME)/src/uvm_pkg.sv \
+	rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv \
+	rtl/regfile.sv rtl/cpu_pipeline.sv sim/core_checker.sv \
+	uvm/ns_cpu_if.sv uvm/ns_cpu_uvm_pkg.sv uvm/ns_cpu_tb.sv
+
+UVM_VL_FLAGS := --timing --assert --top-module ns_cpu_tb \
+	-Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD \
+	+define+UVM_NO_DPI +incdir+$(UVM_HOME)/src +incdir+uvm
+
 MEM_SRCS := \
 	rtl/memory/icache_adapter.sv \
 	rtl/memory/dcache_adapter.sv \
@@ -100,7 +112,8 @@ ASM_HEX := $(ASM_SRC:.s=.hex)
 
 .PHONY: all tools fixtures check host riscv asm sim check-verilator check-cache \
 	contract contract-check test-contract test-build test-host test-memory-models test-core-contract lint-core \
-	test-pipeline test-icache test-dcache test-integration bench test clean
+	test-pipeline test-icache test-dcache test-integration bench test \
+	check-uvm build-uvm-verilator test-uvm-smoke clean
 
 all: tools fixtures host riscv asm sim
 
@@ -142,6 +155,18 @@ lint-core: contract-check check-verilator
 	$(VERILATOR) --lint-only --timing --assert -Wall \
 		-Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-EOFNEWLINE \
 		--top-module cpu_pipeline rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv rtl/regfile.sv rtl/cpu_pipeline.sv
+
+check-uvm: check-verilator
+	@test -f "$(UVM_HOME)/src/uvm_pkg.sv" || { echo "missing UVM library: $(UVM_HOME)"; exit 1; }
+	$(VERILATOR) --lint-only $(UVM_VL_FLAGS) $(UVM_SRCS)
+
+sim/obj_uvm_verilator/Vns_cpu_tb: $(UVM_SRCS) uvm/ns_cpu_coverage.svh uvm/ns_cpu_tests.svh | check-verilator
+	$(VERILATOR) --binary $(UVM_VL_FLAGS) -j 8 -Mdir sim/obj_uvm_verilator $(UVM_SRCS)
+
+build-uvm-verilator: sim/obj_uvm_verilator/Vns_cpu_tb
+
+test-uvm-smoke: build-uvm-verilator
+	$(PYTHON) tools/run_uvm_verilator.py
 
 test-core-contract: contract-check check-verilator lint-core
 	$(PYTHON) -m unittest discover -s tests -p 'test_iss.py' -v
