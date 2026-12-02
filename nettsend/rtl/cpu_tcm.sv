@@ -4,7 +4,8 @@ import rv32i_types::*;
 import nettsend_v1_pkg::*;
 #(
     parameter string ITCM_INIT_FILE = "",
-    parameter string DTCM_INIT_FILE = ""
+    parameter string DTCM_INIT_FILE = "",
+    parameter bit PACKET_V1 = 0
 ) (
     input  logic clk, rst,
     input  logic pkt_valid,
@@ -12,6 +13,16 @@ import nettsend_v1_pkg::*;
     output logic pkt_pop,
     output logic [15:0] pkt_addr,
     input  logic [31:0] pkt_rdata,
+    input message_context_t pkt_context,
+    input logic pkt_release_complete,
+    output logic pkt_req_valid,
+    input logic pkt_req_ready,
+    output pkt_request_t pkt_req,
+    input logic pkt_rsp_valid,
+    output logic pkt_rsp_ready,
+    input pkt_response_t pkt_rsp,
+    output pkt_fault_t pkt_read_fault,
+    output logic [31:0] pkt_status,
     output logic halted,
     output logic [2:0] fault_code,
     output logic [31:0] fault_pc, fault_inst, fault_value,
@@ -23,7 +34,7 @@ import nettsend_v1_pkg::*;
     logic [3:0] imem_rmask, dmem_rmask, dmem_wmask;
     logic imem_resp, imem_error, dmem_resp, dmem_error;
 
-    cpu_pipeline cpu_pipeline_i (.*);
+    cpu_pipeline #(.PACKET_V1(PACKET_V1)) cpu_pipeline_i (.*);
 
     tcm_bank #(.BASE(NETTSEND_RESET_PC), .BYTES(NETTSEND_ITCM_BYTES),
                .READ_ONLY(1), .INIT_FILE(ITCM_INIT_FILE)) itcm (

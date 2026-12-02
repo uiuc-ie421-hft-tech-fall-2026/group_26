@@ -193,7 +193,7 @@ def main():
     fixed = {
         "_start": RESET_PC,
         "_packet_image": PACKET_BASE,
-        "_packet_limit": PACKET_BASE + 0x100,
+        "_packet_limit": PACKET_BASE + 0x800,
         "_stack_bottom": STACK_BOTTOM,
         "_stack_top": DTCM_BASE + DTCM_BYTES,
     }

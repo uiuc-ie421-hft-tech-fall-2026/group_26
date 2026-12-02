@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "frame_data.h"
+#include "nettsend_v1.h"
 
 /*
  * Packet-window helpers. The host and the memory-load baseline read
@@ -15,45 +16,47 @@
 
 #ifdef SPOT_PKT_ISA
 
-static inline uint32_t pkt_lb(uint32_t offset)
+static inline uint32_t pkt_lbu(uint32_t offset)
 {
     uint32_t value;
-    __asm__ volatile(".insn i 0x0B, 0x0, %0, %1, 0" : "=r"(value) : "r"(offset));
+    __asm__ volatile(".insn i 0x0B, 0x0, %0, %1, 0" : "=r"(value) : "r"(offset) : "memory");
     return value;
 }
 
-static inline uint32_t pkt_lh(uint32_t offset)
+static inline uint32_t pkt_lhu(uint32_t offset)
 {
     uint32_t value;
-    __asm__ volatile(".insn i 0x0B, 0x1, %0, %1, 0" : "=r"(value) : "r"(offset));
+    __asm__ volatile(".insn i 0x0B, 0x1, %0, %1, 0" : "=r"(value) : "r"(offset) : "memory");
     return value;
 }
 
 static inline uint32_t pkt_lw(uint32_t offset)
 {
     uint32_t value;
-    __asm__ volatile(".insn i 0x0B, 0x2, %0, %1, 0" : "=r"(value) : "r"(offset));
+    __asm__ volatile(".insn i 0x0B, 0x2, %0, %1, 0" : "=r"(value) : "r"(offset) : "memory");
     return value;
 }
 
 static inline uint32_t pkt_valid(void)
 {
     uint32_t value;
-    __asm__ volatile(".insn i 0x0B, 0x3, %0, x0, 0" : "=r"(value));
+    __asm__ volatile(".insn i 0x0B, 0x3, %0, x0, 0" : "=r"(value) :: "memory");
     return value;
 }
 
 static inline uint32_t pkt_len(void)
 {
     uint32_t value;
-    __asm__ volatile(".insn i 0x0B, 0x4, %0, x0, 0" : "=r"(value));
+    __asm__ volatile(".insn i 0x0B, 0x4, %0, x0, 0" : "=r"(value) :: "memory");
     return value;
 }
 
+#ifndef NETTSEND_PACKET_V1
 static inline void pkt_pop(void)
 {
-    __asm__ volatile(".insn i 0x0B, 0x5, x0, x0, 0");
+    __asm__ volatile(".insn i 0x0B, 0x5, x0, x0, 0" ::: "memory");
 }
+#endif
 
 #else
 
@@ -61,15 +64,15 @@ static inline void pkt_pop(void)
 extern volatile uint8_t _packet_image[FRAME_LEN];
 #else
 // Absolute DTCM symbol provided by the linker. The loader supplies its bytes.
-extern const volatile uint8_t _packet_image[FRAME_LEN];
+extern const volatile uint8_t _packet_image[];
 #endif
 
-static inline uint32_t pkt_lb(uint32_t offset)
+static inline uint32_t pkt_lbu(uint32_t offset)
 {
     return _packet_image[offset];
 }
 
-static inline uint32_t pkt_lh(uint32_t offset)
+static inline uint32_t pkt_lhu(uint32_t offset)
 {
     uint32_t hi = _packet_image[offset];
     uint32_t lo = _packet_image[offset + 1];
@@ -78,25 +81,47 @@ static inline uint32_t pkt_lh(uint32_t offset)
 
 static inline uint32_t pkt_lw(uint32_t offset)
 {
-    uint32_t high = pkt_lh(offset);
-    uint32_t low = pkt_lh(offset + 2);
+    uint32_t high = pkt_lhu(offset);
+    uint32_t low = pkt_lhu(offset + 2);
     return (high << 16) | low;
 }
 
 static inline uint32_t pkt_valid(void)
 {
+#ifdef NETTSEND_PACKET_V1
+    return (*(const volatile uint32_t *)(NETTSEND_MMIO_BASE + NETTSEND_REG_STATUS) &
+            NETTSEND_STATUS_MESSAGE_VALID) != 0;
+#else
     return 1;
+#endif
 }
 
 static inline uint32_t pkt_len(void)
 {
+#ifdef NETTSEND_PACKET_V1
+    return *(const volatile uint32_t *)(NETTSEND_MMIO_BASE + NETTSEND_REG_MESSAGE_LENGTH);
+#else
     return FRAME_LEN;
+#endif
 }
 
+#ifndef NETTSEND_PACKET_V1
 static inline void pkt_pop(void)
 {
 }
+#endif
 
+#endif
+
+// Legacy names also returned unsigned byte and halfword values.
+static inline uint32_t pkt_lb(uint32_t offset) { return pkt_lbu(offset); }
+static inline uint32_t pkt_lh(uint32_t offset) { return pkt_lhu(offset); }
+
+#ifdef NETTSEND_PACKET_V1
+static inline uint32_t pkt_status_word(void)
+{
+    return *(const volatile uint32_t *)(NETTSEND_MMIO_BASE + NETTSEND_REG_STATUS);
+}
 #endif
 
 #endif

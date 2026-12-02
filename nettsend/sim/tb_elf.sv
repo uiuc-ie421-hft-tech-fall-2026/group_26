@@ -14,6 +14,10 @@ module tb_elf;
     cpu_tcm dut (
         .clk(clk), .rst(rst),
         .pkt_valid(1'b0), .pkt_len(16'd0), .pkt_pop(), .pkt_addr(), .pkt_rdata(32'd0),
+        .pkt_context('0), .pkt_release_complete(1'b0),
+        .pkt_req_valid(), .pkt_req_ready(1'b0), .pkt_req(),
+        .pkt_rsp_valid(1'b0), .pkt_rsp_ready(), .pkt_rsp('0),
+        .pkt_read_fault(), .pkt_status(),
         .halted(halted), .fault_code(fault_code), .fault_pc(fault_pc),
         .fault_inst(fault_inst), .fault_value(fault_value),
         .cycle_count(cycle_count), .instret_count(instret_count), .trace(trace), .events(events)

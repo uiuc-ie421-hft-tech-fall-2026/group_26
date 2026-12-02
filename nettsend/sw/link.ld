@@ -14,7 +14,7 @@ PHDRS
 }
 
 _packet_image = ORIGIN(dtcm) + 0x7000;
-_packet_limit = _packet_image + 0x100;
+_packet_limit = _packet_image + 0x800;
 _stack_top = ORIGIN(dtcm) + LENGTH(dtcm);
 _stack_bottom = _stack_top - 0x800;
 

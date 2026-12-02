@@ -65,6 +65,7 @@ SRAM_SRCS := \
 	sim/sram/mp_cache_tag_array.sv
 
 PIPE_SRCS := \
+	rtl/network/pkt_exec.sv \
 	rtl/regfile.sv \
 	rtl/cpu_pipeline.sv
 
@@ -89,7 +90,7 @@ MMIO_HEX := $(patsubst %.s,%.hex,$(wildcard tests/mmio/*.s))
 
 .PHONY: all tools fixtures check host riscv asm sim check-verilator check-cache \
 	contract contract-check test-contract test-build test-memory-models test-core-contract lint-core \
-	test-pipeline test-icache test-dcache test-integration lint-tcm test-elf test clean
+	test-pipeline test-icache test-dcache test-integration lint-tcm lint-pkt-v1 test-elf test-pkt-v1 test clean
 
 all: tools fixtures host riscv asm sim
 
@@ -127,17 +128,17 @@ test-build:
 lint-core: contract-check check-verilator
 	$(VERILATOR) --lint-only --timing --assert -Wall \
 		-Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-EOFNEWLINE \
-		--top-module cpu_pipeline rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv rtl/regfile.sv rtl/cpu_pipeline.sv
+		--top-module cpu_pipeline $(CORE_PKGS) $(PIPE_SRCS)
 
 test-core-contract: contract-check check-verilator lint-core
 	$(PYTHON) -m unittest discover -s tests -p 'test_iss.py' -v
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_core_contract \
 		-Mdir sim/obj_core_contract rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv \
-		rtl/regfile.sv rtl/cpu_pipeline.sv sim/mem_delay.sv sim/core_checker.sv sim/tb_core_contract.sv
+		$(PIPE_SRCS) sim/mem_delay.sv sim/core_checker.sv sim/tb_core_contract.sv
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_core_contract \
 		-GCYCLE_RESET_VALUE=64\'h00000000fffffff0 -GINSTRET_RESET_VALUE=64\'h00000000fffffffc \
 		-Mdir sim/obj_core_rollover rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv \
-		rtl/regfile.sv rtl/cpu_pipeline.sv sim/mem_delay.sv sim/core_checker.sv sim/tb_core_contract.sv
+		$(PIPE_SRCS) sim/mem_delay.sv sim/core_checker.sv sim/tb_core_contract.sv
 	$(PYTHON) tools/test_core_contract.py
 
 test-memory-models: check-verilator
@@ -149,6 +150,16 @@ lint-tcm: contract-check check-verilator
 	$(VERILATOR) --lint-only --timing --assert -Wall \
 		-Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-EOFNEWLINE \
 		--top-module cpu_tcm $(CORE_PKGS) $(PIPE_SRCS) $(TCM_SRCS)
+
+lint-pkt-v1: contract-check check-verilator
+	$(VERILATOR) --lint-only --timing --assert -Wall \
+		-Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-EOFNEWLINE \
+		--top-module cpu_tcm -GPACKET_V1=1\'b1 $(CORE_PKGS) $(PIPE_SRCS) $(TCM_SRCS)
+
+test-pkt-v1: lint-pkt-v1
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_pkt_v1 \
+		-Mdir sim/obj_pkt_v1 $(CORE_PKGS) $(PIPE_SRCS) $(TCM_SRCS) sim/core_checker.sv sim/tb_pkt_v1.sv
+	$(PYTHON) tools/test_pkt_v1.py
 
 test-elf: sw/tick.elf lint-tcm
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_tcm_bank \
@@ -171,13 +182,13 @@ check: sw/frame_data.h sw/tick_host
 	./sw/tick_host
 
 host: sw/tick_host
-sw/tick_host: sw/tick.c sw/pkt.h sw/frame_data.h
+sw/tick_host: sw/tick.c sw/pkt.h sw/frame_data.h sw/nettsend_v1.h
 	$(HOST_CC) $(HOST_CFLAGS) sw/tick.c -o $@
 
 riscv: sw/tick.elf sw/tick.bin sw/tick_pkt.elf
-sw/tick.elf: sw/tick.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h
+sw/tick.elf: sw/tick.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h sw/nettsend_v1.h
 	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) sw/start.S sw/tick.c -o $@
-sw/tick_pkt.elf: sw/tick.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h
+sw/tick_pkt.elf: sw/tick.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h sw/nettsend_v1.h
 	$(CC) $(RV_CFLAGS) -DSPOT_PKT_ISA $(RV_LDFLAGS) sw/start.S sw/tick.c -o $@
 sw/tick.bin: sw/tick.elf
 	$(OBJCOPY) -O binary $< $@
@@ -194,7 +205,7 @@ sim: fixtures check-verilator
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_top \
 		-Mdir sim/obj \
 		-Irtl -Irtl/pkg \
-		rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv rtl/regfile.sv rtl/cpu_pipeline.sv \
+		$(CORE_PKGS) $(PIPE_SRCS) \
 		sim/pkt_axis_feeder.sv sim/tb_top.sv
 	sim/obj/Vtb_top
 
@@ -203,7 +214,7 @@ test-pipeline: asm check-verilator
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_pipeline \
 		-Mdir sim/obj_pipeline \
 		-Irtl -Irtl/pkg \
-		rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv rtl/regfile.sv rtl/cpu_pipeline.sv \
+		$(CORE_PKGS) $(PIPE_SRCS) \
 		sim/mem_delay.sv sim/core_checker.sv sim/tb_pipeline.sv
 	@mkdir -p sim/obj_pipeline
 	@set -eu; for prog in $(ASM_HEX); do \
@@ -266,11 +277,11 @@ test-integration: asm $(MMIO_HEX) check-verilator check-cache
 	sim/obj_integration/Vtb_cache_integration +PROG=tests/mmio/fetch.hex +EXPECT_MMIO=40000000 +EXPECT_PREFIX=2
 	@echo "PASS test-integration"
 
-test: test-build test-contract test-memory-models test-core-contract test-elf sim test-pipeline test-icache test-dcache test-integration
+test: test-build test-contract test-memory-models test-core-contract test-elf test-pkt-v1 sim test-pipeline test-icache test-dcache test-integration
 	@echo "PASS all NettSend tests"
 
 clean:
 	rm -f sw/tick_host sw/tick.elf sw/tick.bin sw/tick_pkt.elf
 	rm -f tests/asm/*.hex tests/mmio/*.hex
 	rm -rf sim/obj sim/obj_pipeline sim/obj_icache sim/obj_dcache sim/obj_integration \
-		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover sim/obj_tcm_bank sim/obj_elf
+		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover sim/obj_tcm_bank sim/obj_elf sim/obj_pkt_v1

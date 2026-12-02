@@ -56,6 +56,8 @@ All handshakes occur on the rising clock edge with reset low. For a channel with
 
 ### Packet read
 
+The packet-read controller, shared ordinary-load view, and three read-only metadata registers are implemented in chunk 3. See [chunk 3 verification](chunk3_verification.md) for the active RTL mode and integration details.
+
 - Request: `pkt_req_valid`, `pkt_req_ready`, and `pkt_request_t` (64-bit context generation, checked 32-bit offset, width encoded as byte count 1/2/4).
 - Response: `pkt_rsp_valid`, `pkt_rsp_ready`, and `pkt_response_t` (matching generation, 32-bit data, and fault reason).
 - Permit at most one accepted read awaiting a consumed response. There is exactly one response per accepted request unless reset cancels it. No combinational same-cycle response is required or permitted in the initial synchronous implementation.

@@ -147,6 +147,15 @@ Touch/add: `rtl/network/pkt_exec.sv`, packet interface types, `rtl/cpu_pipeline.
 
 **Done when:** every width/alignment and boundary case passes, including absent context, negative/overflow offsets, delayed responses, dependencies, and reset during a request. No read crosses into a neighboring message.
 
+### Chunk 3 completion checklist · December 2, 2026
+
+- [x] Add a synchronous version 1 packet controller with stable valid/ready requests and responses, one outstanding read, and normal forwarding and writeback.
+- [x] Check widened offset arithmetic, context, and full field bounds before issuing a request. Verify big-endian results and zero extension at every byte alignment.
+- [x] Latch sticky read faults, expose status and length, cancel on reset, and reject stale generations through result consumption.
+- [x] Use the same controller and backend for ordinary loads and custom instructions. Reserve a full 2 KiB ordinary-load view before the stack.
+- [x] Validate packet encodings and suppress wrong-path, reset, and faulting effects. Keep CPU-side POP release and SEND queued for their implementation chunks.
+- [x] Verify 192 RTL/reference runs and 164 checked backend requests. Pass `make test-pkt-v1` and the full regression. See the [chunk 3 verification record](chunk3_verification.md).
+
 ## Chunk 4 - Serialize release and complete the two-path comparison
 
 Depends on: chunk 3. Closes G1 using synthetic message contexts.
@@ -302,7 +311,7 @@ Existing commands are listed in the cache report. These additional names are pro
 | --- | --- | --- |
 | `test-core-contract` | Implemented in chunk 1 | Retirement, counters, visible faults, stall/redirect behavior, LLVM/reference checks. |
 | `test-elf` | Implemented in chunk 2 | Complete ordinary-load executable with synchronous memory and runtime bytes. |
-| `test-pkt-v1` | Chunks 3-4 | Bounded reads, request lifetime, context faults, safe release, both full ELFs. |
+| `test-pkt-v1` | Implemented in chunk 3 | Bounded reads, request lifetime, context faults, and the ordinary-load view. Chunk 4 extends coverage to serialized release and paired ELFs. |
 | `test-ownership` | Chunk 5 | Queue/slot generations, references, atomic publication and reuse. |
 | `test-rx` | Chunks 6-8 | Stream capture, validation, sequence accounting and complete receive path. |
 | `test-tx` | Chunks 9-10 | SEND semantics, immutable commands, checksums and serialized packet contents. |
@@ -316,6 +325,7 @@ Keep targeted tests fast and run the affected complete executable regression at 
 - [x] Chunk 0: repair the cache path, reproduce baseline results, and freeze the versioned contracts. See the completion checklist and verification report above.
 - [x] Chunk 1: validate retirement and add counters/fault visibility. See the completion checklist and verification report above.
 - [x] Chunk 2: run the full ordinary-load ELF on synchronous TCM. See the completion checklist and verification report above.
-- [ ] Chunks 3-4: run the same workload through synchronous PKT reads and safe release.
+- [x] Chunk 3: implement and verify synchronous bounded packet reads and the ordinary-load view.
+- [ ] Chunk 4: serialize release and compare both full workloads.
 
 This first sequence delivers a trustworthy CPU and packet interface before the receive parser, transmit path, or board-specific integration adds complexity. Do not start with a pipeline rewrite, a wider issue core, or NoC optimization; use the measured handler and implemented timing to choose later optimizations.

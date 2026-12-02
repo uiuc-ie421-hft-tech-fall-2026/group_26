@@ -254,7 +254,7 @@ def assemble(text: str) -> bytes:
             imm, rs1 = parse_mem(parts[2])
             inst = enc_s(imm, reg(parts[1]), rs1, f3, 0x23)
         elif op.startswith("pkt."):
-            f3 = {"pkt.lb": 0, "pkt.lh": 1, "pkt.lw": 2, "pkt.valid": 3, "pkt.len": 4, "pkt.pop": 5}[op]
+            f3 = {"pkt.lb": 0, "pkt.lbu": 0, "pkt.lh": 1, "pkt.lhu": 1, "pkt.lw": 2, "pkt.valid": 3, "pkt.len": 4, "pkt.pop": 5}[op]
             if op == "pkt.pop":
                 inst = enc_i(0, 0, f3, 0, 0x0B)
             elif op in ("pkt.valid", "pkt.len"):

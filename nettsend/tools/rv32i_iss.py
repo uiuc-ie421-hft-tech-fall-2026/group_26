@@ -17,6 +17,9 @@ from pathlib import Path
 
 RESET_PC = 0xAAAAA000
 OP_PKT = 0x0B
+PKT_VIEW_BASE = 0xAAAB7000
+PKT_VIEW_SIZE = 0x800
+PKT_METADATA = (0x40000000, 0x40000004, 0x40000008)
 
 
 class Mem:
@@ -129,7 +132,7 @@ def validate_encoding(inst: int) -> int:
 
 class ISS:
     def __init__(self, mem: Mem, pkt: PacketWindow | None = None, *, csr_events=None,
-                 initial_instret: int = 0, imem_faults=(), dmem_faults=()) -> None:
+                 initial_instret: int = 0, imem_faults=(), dmem_faults=(), packet_v1=False) -> None:
         self.mem = mem
         self.pkt = pkt or PacketWindow([])
         self.x = [0] * 32
@@ -139,6 +142,25 @@ class ISS:
         self.csr_events = csr_events or {}
         self.initial_instret = initial_instret
         self.imem_faults, self.dmem_faults = set(imem_faults), set(dmem_faults)
+
+        self.packet_v1 = packet_v1
+        self.packet_read_fault = 0
+        self.packet_requests = []
+
+    def read_message(self, offset: int, width: int) -> bytes:
+        if not self.pkt.valid:
+            reason = 1
+        elif offset < 0:
+            reason = 2
+        elif offset > 0xffffffff:
+            reason = 3
+        elif offset + width > self.pkt.length:
+            reason = 4
+        else:
+            self.packet_requests.append((offset, width))
+            return self.pkt.frames[self.pkt.idx][offset:offset + width]
+        self.packet_read_fault = self.packet_read_fault or reason
+        return bytes(width)
 
     def set_x(self, rd: int, val: int) -> None:
         if rd != 0:
@@ -226,7 +248,16 @@ class ISS:
             if addr % width: raise CoreFault(3, pc, inst, addr)
             if (addr & ~3) in self.dmem_faults: raise CoreFault(4, pc, inst, addr)
             mem_addr = addr & ~3
-            word = self.mem.read32(mem_addr)
+            if self.packet_v1 and PKT_VIEW_BASE <= addr < PKT_VIEW_BASE + PKT_VIEW_SIZE:
+                field = self.read_message(addr - PKT_VIEW_BASE, width)
+                word = int.from_bytes(field, "little") << (8 * (addr & 3))
+            elif self.packet_v1 and mem_addr in PKT_METADATA:
+                if width != 4:
+                    raise CoreFault(4, pc, inst, addr)
+                word = (1, int(self.pkt.valid) | (8 if self.packet_read_fault else 0),
+                        self.pkt.length)[PKT_METADATA.index(mem_addr)]
+            else:
+                word = self.mem.read32(mem_addr)
             mem_rdata = word
             if funct3 == 0:  # LB
                 mem_rmask = 1 << (addr & 3)
@@ -251,6 +282,9 @@ class ISS:
             if addr % (1 << funct3): raise CoreFault(3, pc, inst, addr)
             if (addr & ~3) in self.dmem_faults: raise CoreFault(4, pc, inst, addr)
             mem_addr = addr & ~3
+            if self.packet_v1 and (PKT_VIEW_BASE <= addr < PKT_VIEW_BASE + PKT_VIEW_SIZE or
+                                   mem_addr in PKT_METADATA):
+                raise CoreFault(4, pc, inst, addr)
             rs2v = self.x[rs2]
             if funct3 == 0:  # SB
                 mem_wmask = 1 << (addr & 3)
@@ -324,7 +358,12 @@ class ISS:
             reg_we = True
         elif opcode == OP_PKT:
             off = u32(self.x[rs1] + i_imm)
-            if funct3 == 0:  # LB
+            if self.packet_v1 and funct3 <= 2:
+                rd_wdata = int.from_bytes(self.read_message(self.x[rs1] + i_imm, 1 << funct3), "big")
+                reg_we = True
+            elif self.packet_v1 and funct3 == 5:
+                raise CoreFault(1, pc, inst, inst)
+            elif funct3 == 0:  # LB
                 rd_wdata = self.pkt.byte(off)
                 reg_we = True
             elif funct3 == 1:  # LH
