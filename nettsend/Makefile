@@ -11,9 +11,11 @@ LLD_PREFIX ?= $(shell if [ -x /opt/homebrew/opt/lld/bin/ld.lld ]; then echo /opt
 ifneq ($(LLVM_PREFIX),)
 CC := $(LLVM_PREFIX)/bin/clang
 OBJCOPY := $(LLVM_PREFIX)/bin/llvm-objcopy
+NM := $(LLVM_PREFIX)/bin/llvm-nm
 else
 CC := clang
 OBJCOPY := llvm-objcopy
+NM := llvm-nm
 endif
 
 ifneq ($(LLD_PREFIX),)
@@ -31,8 +33,8 @@ PIPELINE_TIMEOUT ?= 30000
 INTEGRATION_TIMEOUT ?= 100000
 
 RV_CFLAGS := -O2 -Wall -Wextra -std=c11 --target=riscv32 -march=rv32i_zicsr -mabi=ilp32 \
-	-ffreestanding -fno-builtin -fno-stack-protector -Isw
-RV_LDFLAGS := -nostdlib -nostartfiles --ld-path=$(LD_PATH) -Wl,-T,sw/link.ld
+	-ffreestanding -fno-builtin -fno-stack-protector -msmall-data-limit=0 -Isw
+RV_LDFLAGS := -nostdlib -nostartfiles --ld-path=$(LD_PATH) -Wl,--no-relax,-T,sw/link.ld
 HOST_CFLAGS := -O2 -Wall -Wextra -std=c11 -DHOST_BUILD -Isw
 
 # Packages first
@@ -66,6 +68,9 @@ PIPE_SRCS := \
 	rtl/regfile.sv \
 	rtl/cpu_pipeline.sv
 
+CORE_PKGS := rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv
+TCM_SRCS := rtl/memory/tcm_bank.sv rtl/cpu_tcm.sv
+
 MEM_SRCS := \
 	rtl/memory/icache_adapter.sv \
 	rtl/memory/dcache_adapter.sv \
@@ -80,10 +85,11 @@ COMMON_VL_FLAGS := --binary --timing --assert -j 1 --timescale 1ns/1ps \
 
 ASM_SRC := $(wildcard tests/asm/*.s)
 ASM_HEX := $(ASM_SRC:.s=.hex)
+MMIO_HEX := $(patsubst %.s,%.hex,$(wildcard tests/mmio/*.s))
 
 .PHONY: all tools fixtures check host riscv asm sim check-verilator check-cache \
 	contract contract-check test-contract test-build test-memory-models test-core-contract lint-core \
-	test-pipeline test-icache test-dcache test-integration test clean
+	test-pipeline test-icache test-dcache test-integration lint-tcm test-elf test clean
 
 all: tools fixtures host riscv asm sim
 
@@ -139,6 +145,22 @@ test-memory-models: check-verilator
 		-Mdir sim/obj_memory_models sim/mem_delay.sv sim/dram_model.sv sim/tb_memory_models.sv
 	sim/obj_memory_models/Vtb_memory_models
 
+lint-tcm: contract-check check-verilator
+	$(VERILATOR) --lint-only --timing --assert -Wall \
+		-Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-EOFNEWLINE \
+		--top-module cpu_tcm $(CORE_PKGS) $(PIPE_SRCS) $(TCM_SRCS)
+
+test-elf: sw/tick.elf lint-tcm
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_tcm_bank \
+		-Mdir sim/obj_tcm_bank rtl/memory/tcm_bank.sv sim/tb_tcm_bank.sv
+	sim/obj_tcm_bank/Vtb_tcm_bank
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_elf \
+		-Mdir sim/obj_elf $(CORE_PKGS) $(PIPE_SRCS) $(TCM_SRCS) sim/core_checker.sv sim/tb_elf.sv
+	$(HOST_CC) $(HOST_CFLAGS) -Werror -fsanitize=undefined -fno-sanitize-recover=undefined \
+		sw/tick.c -o sim/obj_elf/tick_sanitized
+	$(PYTHON) -m unittest discover -s tests -p 'test_elf2hex.py' -v
+	$(PYTHON) tools/test_elf.py --nm "$(NM)"
+
 fixtures: sw/frame_data.h
 
 sw/frame_data.h: tests/fixtures/build_frame.py
@@ -161,6 +183,9 @@ sw/tick.bin: sw/tick.elf
 	$(OBJCOPY) -O binary $< $@
 
 asm: $(ASM_HEX)
+tests/mmio/%.hex: tests/mmio/%.s tools/asm2hex.py
+	$(PYTHON) tools/asm2hex.py $< -o $@
+
 tests/asm/%.hex: tests/asm/%.s tools/asm2hex.py
 	$(PYTHON) tools/asm2hex.py $< -o $@
 
@@ -218,7 +243,7 @@ test-dcache: check-verilator check-cache
 	sim/obj_dcache/Vtb_dcache_adapter +SEED=3
 
 # ---- Full integration ----
-test-integration: asm check-verilator check-cache
+test-integration: asm $(MMIO_HEX) check-verilator check-cache
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_cache_integration \
 		-Mdir sim/obj_integration \
 		-Irtl -Irtl/pkg -Irtl/memory \
@@ -236,13 +261,16 @@ test-integration: asm check-verilator check-cache
 	      --csr-events sim/obj_integration/csr.csv --compare sim/obj_integration/dut.csv || exit 1; \
 	  done; \
 	done
+	sim/obj_integration/Vtb_cache_integration +PROG=tests/mmio/read.hex +EXPECT_MMIO=40000ffc +EXPECT_PREFIX=2
+	sim/obj_integration/Vtb_cache_integration +PROG=tests/mmio/write.hex +EXPECT_MMIO=40000000 +EXPECT_PREFIX=1
+	sim/obj_integration/Vtb_cache_integration +PROG=tests/mmio/fetch.hex +EXPECT_MMIO=40000000 +EXPECT_PREFIX=2
 	@echo "PASS test-integration"
 
-test: test-build test-contract test-memory-models test-core-contract lint-core sim test-pipeline test-icache test-dcache test-integration
+test: test-build test-contract test-memory-models test-core-contract test-elf sim test-pipeline test-icache test-dcache test-integration
 	@echo "PASS all NettSend tests"
 
 clean:
 	rm -f sw/tick_host sw/tick.elf sw/tick.bin sw/tick_pkt.elf
-	rm -f tests/asm/*.hex
+	rm -f tests/asm/*.hex tests/mmio/*.hex
 	rm -rf sim/obj sim/obj_pipeline sim/obj_icache sim/obj_dcache sim/obj_integration \
-		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover
+		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover sim/obj_tcm_bank sim/obj_elf

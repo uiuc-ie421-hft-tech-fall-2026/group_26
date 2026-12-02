@@ -13,9 +13,9 @@ The first milestone is the correct simulated receive-to-ticket path. Physical MA
 - `rtl/cpu.sv` wraps the pipeline and `rtl/memory/memory_subsystem.sv`. The cache report records passing directed and randomized simulations; rerun them before relying on this checkout.
 - Packet reads currently use a combinational, frame-relative window. `PKT.POP` is gated in execute. There is no `NET.SEND` implementation.
 - `sim/pkt_axis_feeder.sv` is an 8-bit, single-frame simulation feeder. The pipeline/cache testbenches also have synthetic multi-frame contexts; these are not a validated multi-message receive subsystem.
-- `tools/elf2hex.py` exists, but the complete C workload, synchronous TCM loading, and measurement harness still need integration.
+- Chunk 2 integrates the complete ordinary-load workload, split TCM loading, and a measurement harness. See [chunk2_verification.md](chunk2_verification.md).
 - At the chunk 0 baseline, the C workload emitted `rdcycle` without CSR support. Chunk 1 now implements cycle/retirement counter reads and independently checked instrumentation; see [core_contract.md](core_contract.md).
-- The current linker script describes one 64 KiB RAM region. Splitting instruction/data TCM requires a coordinated linker and loader update.
+- The linker now maps code into 16 KiB ITCM and program data, runtime packet bytes, and stack into 32 KiB DTCM.
 
 ## Working rules
 
@@ -98,7 +98,7 @@ Status: **complete for the current blocking pipeline, counter subset, precise fa
 - [x] Pass `make lint-core` without suppressing loop, latch, width, or multi-driver warnings; split event/result construction from operand/fault calculation to eliminate combinational feedback warnings.
 - [x] Pass the complete `make test`, LLVM/reference unit checks, fixture/host checks, forced RISC-V rebuilds, and patch whitespace checks. Preserve evidence in the verification report and local logs.
 
-The cache wrapper currently ties error inputs low because its memory protocol has no error channel. Full privileged traps, synchronous version 1 packet reads/release, complete C execution on TCM, and board deployment are not claimed by this gate. Chunk 2 is next.
+Chunk 1 verifies core-side bus errors through the pipeline harness. Chunk 2 connects the local-memory error responses and the cached wrapper's MMIO guard. Full privileged traps and synchronous version 1 packet reads and release remain later work.
 
 ## Chunk 2 - Add synchronous local memory and run a complete ELF
 
@@ -117,6 +117,17 @@ Steps:
 Touch/add: `rtl/memory/` TCM modules, system wrapper, `tools/elf2hex.py`, executable testbench, `Makefile`, and coordinated `sw/link.ld`/startup changes.
 
 **Done when:** the full ordinary-load ELF runs correctly on synchronous memory with runtime data, and cycle/instruction counts identify their measurement boundaries.
+
+### Chunk 2 completion checklist · December 2, 2026
+
+- [x] Add synchronous 16 KiB ITCM and 32 KiB DTCM with byte write enables and reset cancellation. Select the local or cached RTL top at build time.
+- [x] Preserve reset PC `0xAAAAA000` and define the linker layout, initial stack, BSS, and runtime packet reservation.
+- [x] Reserve MMIO on both paths and verify that cached core reads, writes, and fetches to the aperture fault before reaching a cache or DRAM.
+- [x] Load all ELF program segments into validated bank images, zero-fill BSS, and verify malformed and out-of-range ELF handling.
+- [x] Boot the same ordinary-load ELF with eight runtime frames. Verify the explicit exit marker, timeout, retirement traces, final DTCM, and packet results against independent checks.
+- [x] Remove the empty-ask signed overflow, define zero as the empty-side price, and pass sanitizer checks and the executable encoding audit.
+- [x] Cross-check the software cycle delta against testbench clock edges and record retirements for the interval between the two `rdcycle` samples.
+- [x] Pass `make test-elf` and `make test check riscv`. Record measurements, evidence, and FPGA verification scope in [chunk2_verification.md](chunk2_verification.md).
 
 ## Chunk 3 - Implement synchronous bounded packet reads
 
@@ -290,7 +301,7 @@ Existing commands are listed in the cache report. These additional names are pro
 | Target | Introduce with | What it proves |
 | --- | --- | --- |
 | `test-core-contract` | Implemented in chunk 1 | Retirement, counters, visible faults, stall/redirect behavior, LLVM/reference checks. |
-| `test-elf` | Chunk 2 | Complete ordinary-load executable with synchronous memory and runtime bytes. |
+| `test-elf` | Implemented in chunk 2 | Complete ordinary-load executable with synchronous memory and runtime bytes. |
 | `test-pkt-v1` | Chunks 3-4 | Bounded reads, request lifetime, context faults, safe release, both full ELFs. |
 | `test-ownership` | Chunk 5 | Queue/slot generations, references, atomic publication and reuse. |
 | `test-rx` | Chunks 6-8 | Stream capture, validation, sequence accounting and complete receive path. |
@@ -304,7 +315,7 @@ Keep targeted tests fast and run the affected complete executable regression at 
 
 - [x] Chunk 0: repair the cache path, reproduce baseline results, and freeze the versioned contracts. See the completion checklist and verification report above.
 - [x] Chunk 1: validate retirement and add counters/fault visibility. See the completion checklist and verification report above.
-- [ ] Chunk 2: run the full ordinary-load ELF on synchronous TCM.
+- [x] Chunk 2: run the full ordinary-load ELF on synchronous TCM. See the completion checklist and verification report above.
 - [ ] Chunks 3-4: run the same workload through synchronous PKT reads and safe release.
 
 This first sequence delivers a trustworthy CPU and packet interface before the receive parser, transmit path, or board-specific integration adds complexity. Do not start with a pipeline rewrite, a wider issue core, or NoC optimization; use the measured handler and implemented timing to choose later optimizations.

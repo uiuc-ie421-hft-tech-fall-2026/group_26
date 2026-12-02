@@ -1,0 +1,38 @@
+// Local-memory alternative to the cached cpu.sv wrapper.
+module cpu_tcm
+import rv32i_types::*;
+import nettsend_v1_pkg::*;
+#(
+    parameter string ITCM_INIT_FILE = "",
+    parameter string DTCM_INIT_FILE = ""
+) (
+    input  logic clk, rst,
+    input  logic pkt_valid,
+    input  logic [15:0] pkt_len,
+    output logic pkt_pop,
+    output logic [15:0] pkt_addr,
+    input  logic [31:0] pkt_rdata,
+    output logic halted,
+    output logic [2:0] fault_code,
+    output logic [31:0] fault_pc, fault_inst, fault_value,
+    output logic [63:0] cycle_count, instret_count,
+    output core_trace_t trace,
+    output core_events_t events
+);
+    logic [31:0] imem_addr, imem_rdata, dmem_addr, dmem_rdata, dmem_wdata;
+    logic [3:0] imem_rmask, dmem_rmask, dmem_wmask;
+    logic imem_resp, imem_error, dmem_resp, dmem_error;
+
+    cpu_pipeline cpu_pipeline_i (.*);
+
+    tcm_bank #(.BASE(NETTSEND_RESET_PC), .BYTES(NETTSEND_ITCM_BYTES),
+               .READ_ONLY(1), .INIT_FILE(ITCM_INIT_FILE)) itcm (
+        .clk(clk), .rst(rst), .addr(imem_addr), .rmask(imem_rmask),
+        .wmask(4'd0), .wdata(32'd0), .rdata(imem_rdata), .resp(imem_resp), .error(imem_error)
+    );
+    tcm_bank #(.BASE(32'haaab0000), .BYTES(NETTSEND_DTCM_BYTES),
+               .INIT_FILE(DTCM_INIT_FILE)) dtcm (
+        .clk(clk), .rst(rst), .addr(dmem_addr), .rmask(dmem_rmask),
+        .wmask(dmem_wmask), .wdata(dmem_wdata), .rdata(dmem_rdata), .resp(dmem_resp), .error(dmem_error)
+    );
+endmodule

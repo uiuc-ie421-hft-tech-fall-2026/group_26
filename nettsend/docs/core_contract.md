@@ -58,7 +58,7 @@ This is an explicit halt policy, not a privileged trap implementation. ECALL, EB
 
 The pipeline accepts `imem_error` and `dmem_error`, sampled only with the corresponding response. An error responder must guarantee that an errored store has no write effect. A wrong-path fetch response, including its error, is discarded. An outstanding fetch remains held until its response is drained even after a fault; no new fetch is launched. Reset must cancel both CPU and memory-side transactions together.
 
-The current cache wrapper has no error-reporting memory interface, so `cpu.sv` explicitly ties both pipeline error inputs low. Direct pipeline tests inject bus errors through a responder that honors the no-write-on-error rule. Future TCM/bus integration must connect actual error responses rather than infer address protection from these tests.
+The cached wrapper returns a local bus error for the reserved MMIO aperture and keeps those requests out of its cache interfaces. The DRAM protocol has no error channel. The TCM wrapper reports each bank's bounds errors directly to the pipeline. See [the TCM verification record](chunk2_verification.md).
 
 ## Implemented encoding policy
 

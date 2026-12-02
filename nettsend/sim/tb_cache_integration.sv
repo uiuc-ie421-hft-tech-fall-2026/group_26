@@ -1,5 +1,6 @@
 // Full CPU + memory subsystem integration test.
 module tb_cache_integration;
+    import nettsend_v1_pkg::*;
     logic clk, rst;
     logic [31:0] dram_addr, dram_raddr;
     logic dram_read, dram_write, dram_ready, dram_rvalid;
@@ -14,6 +15,19 @@ module tb_cache_integration;
     string prog;
     string trace_path;
     int fd, commits, timeout_cycles;
+    logic [31:0] expected_mmio;
+    bit expect_mmio;
+    int expected_prefix;
+
+    always @(posedge clk) begin
+        if (!rst && expect_mmio) begin
+            if ((dram_read || dram_write) && (dram_addr - NETTSEND_MMIO_BASE) < NETTSEND_MMIO_SIZE)
+                $fatal(1, "MMIO request escaped to DRAM");
+            if ((dut.imem_mmio && |dut.memory_subsystem_i.imem_rmask) ||
+                (dut.dmem_mmio && (|dut.memory_subsystem_i.dmem_rmask || |dut.memory_subsystem_i.dmem_wmask)))
+                $fatal(1, "MMIO request escaped to cache");
+        end
+    end
 
     logic [7:0] frames [0:1][0:63];
     int frame_len [0:1];
@@ -82,6 +96,9 @@ module tb_cache_integration;
         void'($value$plusargs("TRACE=%s", trace_path));
         void'($value$plusargs("TIMEOUT=%d", timeout_cycles));
 
+        expect_mmio = $value$plusargs("EXPECT_MMIO=%h", expected_mmio);
+        if (expect_mmio && !$value$plusargs("EXPECT_PREFIX=%d", expected_prefix))
+            $fatal(1, "missing expected MMIO retirement count");
         rst = 1;
         load_frames();
         dram.load_hex(prog);
@@ -97,8 +114,13 @@ module tb_cache_integration;
             done = 0;
             for (int c = 0; c < timeout_cycles && !done; c++) begin
                 @(posedge clk);
-                if (dut.cpu_pipeline_i.halted) $fatal(1, "unexpected CPU fault code=%0d pc=%h", dut.cpu_pipeline_i.fault_code, dut.cpu_pipeline_i.fault_pc);
-                if (dut.cpu_pipeline_i.commit) begin
+                if (dut.cpu_pipeline_i.halted) begin
+                    if (!expect_mmio || dut.cpu_pipeline_i.fault_code != NETTSEND_CORE_BUS_FAULT ||
+                        dut.cpu_pipeline_i.fault_value != expected_mmio || commits != expected_prefix)
+                        $fatal(1, "unexpected CPU fault code=%0d pc=%h value=%h commits=%0d",
+                            dut.cpu_pipeline_i.fault_code, dut.cpu_pipeline_i.fault_pc, dut.cpu_pipeline_i.fault_value, commits);
+                    done = 1;
+                end else if (dut.cpu_pipeline_i.commit) begin
                     $fwrite(fd, "%0d,%08x,%08x,%0d,%08x,%08x,%x,%x,%08x,%08x,%0d\n",
                         dut.cpu_pipeline_i.monitor_order,
                         dut.cpu_pipeline_i.monitor_pc_rdata,
@@ -117,9 +139,12 @@ module tb_cache_integration;
                 end
             end
             $fclose(fd);
-            if (!done)
-                $fatal(1, "integration timeout commits=%0d", commits);
-            $display("PASS integration commits=%0d", commits);
+            if (!done || expect_mmio != dut.cpu_pipeline_i.halted)
+                $fatal(1, "integration did not reach expected completion commits=%0d", commits);
+            if (expect_mmio)
+                $display("PASS cached wrapper MMIO fault @%h", expected_mmio);
+            else
+                $display("PASS integration commits=%0d", commits);
             $finish;
         end
     end

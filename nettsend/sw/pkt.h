@@ -7,7 +7,7 @@
 
 /*
  * Packet-window helpers. The host and the memory-load baseline read
- * frame_bytes. SPOT_PKT_ISA assembles custom-0 opcodes and is not run
+ * packet bytes supplied at runtime. SPOT_PKT_ISA assembles custom-0 opcodes and is not run
  * on the host.
  *
  *   funct3 0 PKT.LB, 1 PKT.LH, 2 PKT.LW, 3 PKT.VALID, 4 PKT.LEN, 5 PKT.POP
@@ -57,22 +57,30 @@ static inline void pkt_pop(void)
 
 #else
 
+#ifdef HOST_BUILD
+extern volatile uint8_t _packet_image[FRAME_LEN];
+#else
+// Absolute DTCM symbol provided by the linker. The loader supplies its bytes.
+extern const volatile uint8_t _packet_image[FRAME_LEN];
+#endif
+
 static inline uint32_t pkt_lb(uint32_t offset)
 {
-    return frame_bytes[offset];
+    return _packet_image[offset];
 }
 
 static inline uint32_t pkt_lh(uint32_t offset)
 {
-    return ((uint32_t)frame_bytes[offset] << 8) | frame_bytes[offset + 1];
+    uint32_t hi = _packet_image[offset];
+    uint32_t lo = _packet_image[offset + 1];
+    return (hi << 8) | lo;
 }
 
 static inline uint32_t pkt_lw(uint32_t offset)
 {
-    return ((uint32_t)frame_bytes[offset] << 24) |
-           ((uint32_t)frame_bytes[offset + 1] << 16) |
-           ((uint32_t)frame_bytes[offset + 2] << 8) |
-           frame_bytes[offset + 3];
+    uint32_t high = pkt_lh(offset);
+    uint32_t low = pkt_lh(offset + 2);
+    return (high << 16) | low;
 }
 
 static inline uint32_t pkt_valid(void)
