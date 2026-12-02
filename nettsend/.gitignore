@@ -4,6 +4,9 @@ sw/tick.elf
 sw/tick.bin
 sw/tick_pkt.elf
 
+# FPGA RAM images
+/build/fpga/
+
 # Verilator build dirs and sim traces
 sim/obj/
 sim/obj_*/

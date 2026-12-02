@@ -88,7 +88,7 @@ ASM_SRC := $(wildcard tests/asm/*.s)
 ASM_HEX := $(ASM_SRC:.s=.hex)
 MMIO_HEX := $(patsubst %.s,%.hex,$(wildcard tests/mmio/*.s))
 
-.PHONY: all tools fixtures check host riscv asm sim check-verilator check-cache \
+.PHONY: all tools fixtures check host riscv fpga-images asm sim check-verilator check-cache \
 	contract contract-check test-contract test-build test-memory-models test-core-contract lint-core \
 	test-pipeline test-icache test-dcache test-integration lint-tcm lint-pkt-v1 test-elf test-pkt-v1 test clean
 
@@ -193,6 +193,11 @@ sw/tick_pkt.elf: sw/tick.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h sw/net
 sw/tick.bin: sw/tick.elf
 	$(OBJCOPY) -O binary $< $@
 
+fpga-images: sw/tick.elf
+	@mkdir -p build/fpga
+	$(PYTHON) tools/elf2hex.py $< --itcm build/fpga/itcm.hex --dtcm build/fpga/dtcm.hex \
+		--packet tests/fixtures/add_order.bin
+
 asm: $(ASM_HEX)
 tests/mmio/%.hex: tests/mmio/%.s tools/asm2hex.py
 	$(PYTHON) tools/asm2hex.py $< -o $@
@@ -282,6 +287,7 @@ test: test-build test-contract test-memory-models test-core-contract test-elf te
 
 clean:
 	rm -f sw/tick_host sw/tick.elf sw/tick.bin sw/tick_pkt.elf
+	rm -f build/fpga/itcm.hex build/fpga/dtcm.hex
 	rm -f tests/asm/*.hex tests/mmio/*.hex
 	rm -rf sim/obj sim/obj_pipeline sim/obj_icache sim/obj_dcache sim/obj_integration \
 		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover sim/obj_tcm_bank sim/obj_elf sim/obj_pkt_v1
