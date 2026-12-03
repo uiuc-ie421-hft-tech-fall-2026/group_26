@@ -12,6 +12,8 @@ OUT = ROOT / "sim/obj_pkt_v1"
 SEEDS = (2, 5, 9, 16)
 SETUP = "li s0, 0xaaab7000\nli s1, 0x40000000\n"
 STATUS = "lw a6, 4(s1)\n"
+GENERATION_BASE = 0xABCDE000FFFFFFFF
+SLOT_BYTES = 2048
 MESSAGE = bytes((0x83 + index * 53) & 255 for index in range(36))
 
 
@@ -33,7 +35,7 @@ def scenarios():
                    f"pkt.{name} a0, {lane}(x0)\naddi a1, a0, 1\n" + end, {})
         yield f"{name}_end", f"pkt.{name} a0, {36-width}(x0)\n" + end, {}
         yield (f"{name}_past_end",
-               SETUP + f"pkt.{name} a0, {37-width}(x0)\n" + STATUS + end, {"clear": True})
+               SETUP + f"pkt.{name} a0, {37-width}(x0)\n" + STATUS + "pkt.pop\n" + STATUS + end, {})
     yield ("shared_view", SETUP + """
         lw a0, 0(s1)
         pkt.valid a1
@@ -84,45 +86,127 @@ def scenarios():
         ("valid_with_rs1", 3, 10, 1, 0),
         ("len_with_imm", 4, 10, 0, 1),
         ("pop_with_rd", 5, 10, 0, 0),
-        ("pop_before_release", 5, 0, 0, 0),
         ("send_with_rs1", 6, 0, 1, 0),
         ("send_before_queue", 6, 10, 0, 0),
         ("reserved", 7, 0, 0, 0),
     ):
         yield name, f".word {enc_i(imm, rs1, f3, rd, 0x0b):#x}\n" + end, {}
 
+    yield ("drain_store_then_pop", SETUP + """
+        li s2, 0xaaab6000
+        li a1, 42
+        sw a1, 0(s2)
+        pkt.pop
+        lw a2, 0(s2)
+        lbu a3, 0(s0)
+        lw a4, 4(s1)
+        """ + end, {"frames": [MESSAGE, b"Y" + MESSAGE[1:]]})
+    yield ("held_response_then_release", """
+        pkt.lw a0, 0(x0)
+        pkt.pop
+        pkt.lw a1, 0(x0)
+        pkt.pop
+        pkt.valid a2
+        """ + end, {"frames": [MESSAGE, b"YEET" + MESSAGE[4:]]})
+    yield ("ordinary_response_then_release", SETUP + """
+        lbu a0, 0(s0)
+        pkt.pop
+        lbu a1, 0(s0)
+        pkt.pop
+        """ + end, {"frames": [MESSAGE, b"X" + MESSAGE[1:]]})
+    yield ("two_halves_keep_context", SETUP + """
+        lw a0, 16(s1)
+        pkt.lw t0, 0(x0)
+        lw a1, 20(s1)
+        lw a2, 32(s1)
+        lbu t1, 5(s0)
+        lw a3, 36(s1)
+        pkt.pop
+        lw a4, 16(s1)
+        lw a5, 20(s1)
+        lw a6, 32(s1)
+        lw a7, 36(s1)
+        pkt.pop
+        lw a0, 16(s1)
+        lw a1, 20(s1)
+        lw a2, 32(s1)
+        lw a3, 36(s1)
+        """ + end, {"frames": [MESSAGE, b"Z" + MESSAGE[1:]]})
+    yield ("wrong_path_pop", "j target\npkt.pop\ntarget:\npkt.lbu a0, 0(x0)\npkt.pop\n" + end,
+           {"check_wrong_pop": True})
+    yield ("older_bus_fault_before_pop", "sw x0, 0(x0)\npkt.pop\n" + end, {"bus": True})
+    yield ("consecutive_and_empty", SETUP + "pkt.pop\npkt.pop\npkt.pop\npkt.lbu a0, 0(x0)\n"
+           "pkt.pop\n" + STATUS + end, {"frames": [MESSAGE, MESSAGE]})
+    yield ("reset_during_release", "pkt.pop\npkt.valid a0\n" + end, {"mode": "reset_release"})
+    yield ("stale_release", "pkt.pop\npkt.lbu a0, 0(x0)\n" + end,
+           {"mode": "stale_release", "stale_release": True})
+
+
+def write_replay(directory, frames, start_offset):
+    packet = directory / "packet.hex"
+    lengths = directory / "lengths.hex"
+    if any(len(message) + start_offset > SLOT_BYTES for message in frames):
+        raise ValueError("message exceeds its synthetic slot")
+    image = b"".join((bytes([0xd7]) * start_offset + message).ljust(SLOT_BYTES, b"\xb9")
+                     for message in frames)
+    packet.write_text("".join(f"{byte:02x}\n" for byte in image))
+    lengths.write_text("".join(f"{len(message):04x}\n" for message in frames))
+    return packet, lengths
+
+
+def run_sim(directory, image, frames, seed, *, start_offset=11, mode="normal", extra=()):
+    packet, lengths = write_replay(directory, frames, start_offset)
+    command = [
+        str(OUT / "Vtb_pkt_v1"), f"+IMAGE={image}", f"+PACKET={packet}", f"+TRACE={directory / 'dut.csv'}",
+        f"+REQUESTS={directory / 'req.txt'}", f"+RELEASES={directory / 'release.txt'}",
+        f"+STATE={directory / 'state.txt'}", f"+LEN={len(frames[0]) if frames else 0}", f"+SEED={seed}",
+        f"+MODE={mode}", f"+START_OFFSET={start_offset}", f"+CSR_EVENTS={directory / 'csr.csv'}",
+        *extra,
+    ]
+    if len(frames) > 1:
+        command.extend([f"+LENGTHS={lengths}", f"+COUNT={len(frames)}"])
+    if not frames:
+        command.append("+ABSENT")
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=20)
+    (directory / "sim.log").write_text(result.stdout + result.stderr)
+    if result.returncode:
+        raise AssertionError(f"{directory}: {result.stdout} {result.stderr}")
+
+
+def check_trace_and_events(directory, iss, rows):
+    reference = directory / "iss.csv"
+    write_trace(reference, rows)
+    if reference.read_text() != (directory / "dut.csv").read_text():
+        raise AssertionError(f"{directory}: retirement mismatch")
+    request_lines = (directory / "req.txt").read_text().splitlines()
+    requests = [tuple(map(int, line.split())) for line in request_lines]
+    if requests != iss.packet_requests:
+        raise AssertionError(f"{directory}: backend requests {requests} != {iss.packet_requests}")
+    release_lines = (directory / "release.txt").read_text().splitlines()
+    releases = [(int(gen, 16), int(occupied), int(order))
+                for gen, occupied, order in (line.split() for line in release_lines)]
+    expected_releases = [(GENERATION_BASE + index, occupied, order)
+                         for index, occupied, order in iss.packet_releases]
+    if releases != expected_releases:
+        raise AssertionError(f"{directory}: release handshakes {releases} != {expected_releases}")
+    return len(requests), len(releases)
+
 
 def run_case(name, program, options, seed):
     directory = OUT / f"{name}_{seed}"
     directory.mkdir(parents=True, exist_ok=True)
-    image, packet, trace, requests, state, reference = (
-        directory / leaf for leaf in ("insns.hex", "packet.hex", "dut.csv", "req.txt", "state.txt", "iss.csv")
-    )
+    image = directory / "insns.hex"
     executable = assemble(program)
     write_hex(image, executable.ljust(ITCM_BYTES, b"\0"), 0)
-    message = options.get("message", MESSAGE)
-    start_offset = options.get("start_offset", 11)
-    backing = bytes([0xd7]) * start_offset + message
-    packet.write_text("".join(f"{byte:02x}\n" for byte in backing.ljust(2048, b"\xb9")))
-    command = [
-        str(OUT / "Vtb_pkt_v1"), f"+IMAGE={image}", f"+PACKET={packet}", f"+TRACE={trace}",
-        f"+REQUESTS={requests}", f"+STATE={state}", f"+LEN={len(message)}", f"+SEED={seed}",
-        f"+MODE={options.get('mode', 'normal')}", f"+START_OFFSET={start_offset}",
-        f"+CSR_EVENTS={directory / 'csr.csv'}",
-    ]
-    if options.get("absent"):
-        command.append("+ABSENT")
-    if options.get("clear"):
-        command.append("+CLEAR")
-    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=10)
-    (directory / "sim.log").write_text(result.stdout + result.stderr)
-    if result.returncode:
-        raise AssertionError(f"{name} seed={seed}: {result.stdout} {result.stderr}")
+    frames = [] if options.get("absent") else options.get("frames", [options.get("message", MESSAGE)])
+    run_sim(directory, image, frames, seed, start_offset=options.get("start_offset", 11),
+            mode=options.get("mode", "normal"),
+            extra=("+CHECK_WRONG_POP",) if options.get("check_wrong_pop") else ())
 
     memory = Mem()
     memory.bytes.update({RESET_PC + n: byte for n, byte in enumerate(executable)})
     iss_class = RejectingISS if options.get("mode") == "reject" else ISS
-    iss = iss_class(memory, PacketWindow([] if options.get("absent") else [message]), packet_v1=True,
+    iss = iss_class(memory, PacketWindow(frames), packet_v1=True,
                     dmem_faults=[0] if options.get("bus") else [])
     rows = []
     expected_fault = (0, 0, 0, 0)
@@ -136,37 +220,39 @@ def run_case(name, program, options, seed):
             expected_fault = (5, row["pc"], row["inst"], options["stale"])
             iss.packet_read_fault = 5
             break
+        if options.get("stale_release") and row["pkt_pop"]:
+            iss.packet_releases.pop()
+            iss.pkt.idx = 0
+            expected_fault = (5, row["pc"], row["inst"], GENERATION_BASE & 0xffffffff)
+            break
         rows.append(row)
         if iss.halted:
             break
     else:
         raise AssertionError("packet reference timed out")
 
-    write_trace(reference, rows)
-    if reference.read_text() != trace.read_text():
-        raise AssertionError(f"{name} seed={seed}: retirement mismatch; see {directory}")
-    observed_requests = [tuple(map(int, line.split())) for line in requests.read_text().splitlines()]
-    if observed_requests != iss.packet_requests:
-        raise AssertionError(f"{name}: backend requests {observed_requests} != {iss.packet_requests}")
-    values = state.read_text().split()
+    counts = check_trace_and_events(directory, iss, rows)
+    values = (directory / "state.txt").read_text().split()
     actual_fault = (int(values[0]), *(int(value, 16) for value in values[1:4]))
     if actual_fault != expected_fault:
         raise AssertionError(f"{name}: wrong core fault {actual_fault} != {expected_fault}")
     expected_status = int(iss.pkt.valid) | (8 if iss.packet_read_fault else 0)
     if (int(values[4]), int(values[5])) != (iss.packet_read_fault, expected_status):
         raise AssertionError(f"{name}: wrong sticky fault or status {values[4:]}")
-    return len(observed_requests)
+    return counts
 
 
 def main():
     runs = 0
-    requests = 0
+    requests, releases = 0, 0
     for name, program, options in scenarios():
         for seed in SEEDS:
-            requests += run_case(name, program, options, seed)
+            reads, pops = run_case(name, program, options, seed)
+            requests += reads
+            releases += pops
             runs += 1
         print(f"PASS pkt-v1 {name} ({len(SEEDS)} delays)", flush=True)
-    print(f"PASS packet v1: {runs} RTL/reference comparisons and {requests} checked backend requests")
+    print(f"PASS packet v1: {runs} RTL/reference comparisons, {requests} backend reads, {releases} release handshakes")
 
 
 if __name__ == "__main__":

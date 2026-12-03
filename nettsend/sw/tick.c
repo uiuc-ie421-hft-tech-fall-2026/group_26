@@ -11,6 +11,12 @@
 #define LEVELS 64
 #define WORKLOAD_PENDING UINT32_MAX
 
+#ifdef NETTSEND_PACKET_V1
+#define MESSAGE_ORIGIN OFF_MSG_TYPE
+#else
+#define MESSAGE_ORIGIN 0
+#endif
+
 typedef struct {
     uint32_t price;
     uint32_t quantity;
@@ -27,6 +33,10 @@ volatile uint32_t parsed_price;
 volatile uint32_t parsed_qty;
 volatile uint32_t best_bid_price;
 volatile uint32_t best_ask_price;
+#ifdef NETTSEND_PACKET_V1
+volatile uint32_t messages_seen;
+volatile uint32_t messages_rejected;
+#endif
 
 // Zero price denotes an empty side. Valid inputs have nonzero price and quantity.
 static uint32_t best_price(const PriceLevel *levels, int ask)
@@ -53,16 +63,20 @@ static void update_side(PriceLevel *levels, uint32_t price, uint32_t quantity)
 
 static __attribute__((noinline)) int parse_and_update(void)
 {
-    uint32_t type = pkt_lb(OFF_MSG_TYPE);
-    uint32_t side = pkt_lb(OFF_SIDE);
-    uint32_t price = pkt_lw(OFF_PRICE);
-    uint32_t quantity = pkt_lw(OFF_QTY);
+    uint32_t type = pkt_lb(OFF_MSG_TYPE - MESSAGE_ORIGIN);
+    uint32_t side = pkt_lb(OFF_SIDE - MESSAGE_ORIGIN);
+    uint32_t price = pkt_lw(OFF_PRICE - MESSAGE_ORIGIN);
+    uint32_t quantity = pkt_lw(OFF_QTY - MESSAGE_ORIGIN);
 
     parsed_side = side;
     parsed_price = price;
     parsed_qty = quantity;
     if (type != 'A' || side > 1 || !price || !quantity)
         return 1;
+#ifdef NETTSEND_PACKET_V1
+    if (pkt_status_word() & NETTSEND_STATUS_READ_FAULT)
+        return 1;
+#endif
 
     update_side(side == 0 ? bids : asks, price, quantity);
     best_bid_price = best_price(bids, 0);
@@ -128,11 +142,42 @@ int main(void)
         return 2;
 
     uint32_t start = read_cycles();
+#ifdef NETTSEND_PACKET_V1
+    uint32_t seen = 0;
+    uint32_t rejected = 0;
+    while (pkt_valid()) {
+        // Check the full body first so the ordinary-load parser cannot piece
+        // together a partial field from successful individual byte loads.
+        if (pkt_len() != FRAME_LEN - OFF_MSG_TYPE || parse_and_update())
+            rejected++;
+        seen++;
+        pkt_pop();
+    }
+    int status = 0;
+#else
     int status = parse_and_update();
+#endif
     uint32_t end = read_cycles();
 
     total_cycles = end - start;
+#ifdef NETTSEND_PACKET_V1
+    messages_seen = seen;
+    messages_rejected = rejected;
+    // Store the average outside the measured region using RV32I operations.
+    uint32_t remaining = total_cycles;
+    uint32_t average = 0;
+    if (seen != 0) {
+        for (unsigned bit = 32; bit-- != 0;) {
+            if ((remaining >> bit) >= seen) {
+                remaining -= seen << bit;
+                average |= UINT32_C(1) << bit;
+            }
+        }
+    }
+    cycles_per_message = average;
+#else
     cycles_per_message = total_cycles;
+#endif
     workload_status = (uint32_t)status;
     return status;
 }

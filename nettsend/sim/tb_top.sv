@@ -83,7 +83,7 @@ module tb_top;
         .dmem_wdata(dmem_wdata), .dmem_resp(dmem_resp), .dmem_error(1'b0),
         .pkt_valid(pkt_valid), .pkt_len(pkt_len),
         .pkt_pop(pkt_pop), .pkt_addr(pkt_addr), .pkt_rdata(pkt_rdata),
-        .pkt_context('0), .pkt_release_complete(1'b0),
+        .pkt_context('0), .pkt_release_valid(), .pkt_release_ready(1'b0), .pkt_release(),
         .pkt_req_valid(), .pkt_req_ready(1'b0), .pkt_req(),
         .pkt_rsp_valid(1'b0), .pkt_rsp_ready(), .pkt_rsp('0),
         .pkt_read_fault(), .pkt_status(),

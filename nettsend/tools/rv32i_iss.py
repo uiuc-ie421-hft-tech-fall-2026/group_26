@@ -19,7 +19,13 @@ RESET_PC = 0xAAAAA000
 OP_PKT = 0x0B
 PKT_VIEW_BASE = 0xAAAB7000
 PKT_VIEW_SIZE = 0x800
-PKT_METADATA = (0x40000000, 0x40000004, 0x40000008)
+PKT_METADATA = {
+    0x40000000: "version", 0x40000004: "status", 0x40000008: "length",
+    0x40000010: "sequence_lo", 0x40000014: "sequence_hi",
+    0x40000020: "ingress_lo", 0x40000024: "ingress_hi",
+}
+PKT_SEQUENCE_BASE = 0xFEDCBA9876543210
+PKT_INGRESS_BASE = 0x89ABCDEF01234567
 
 
 class Mem:
@@ -146,6 +152,7 @@ class ISS:
         self.packet_v1 = packet_v1
         self.packet_read_fault = 0
         self.packet_requests = []
+        self.packet_releases = []
 
     def read_message(self, offset: int, width: int) -> bytes:
         if not self.pkt.valid:
@@ -254,8 +261,18 @@ class ISS:
             elif self.packet_v1 and mem_addr in PKT_METADATA:
                 if width != 4:
                     raise CoreFault(4, pc, inst, addr)
-                word = (1, int(self.pkt.valid) | (8 if self.packet_read_fault else 0),
-                        self.pkt.length)[PKT_METADATA.index(mem_addr)]
+                sequence = PKT_SEQUENCE_BASE + self.pkt.idx if self.pkt.valid else 0
+                ingress = PKT_INGRESS_BASE + self.pkt.idx if self.pkt.valid else 0
+                words = {
+                    "version": 1,
+                    "status": int(self.pkt.valid) | (8 if self.packet_read_fault else 0),
+                    "length": self.pkt.length,
+                    "sequence_lo": u32(sequence),
+                    "sequence_hi": sequence >> 32,
+                    "ingress_lo": u32(ingress),
+                    "ingress_hi": ingress >> 32,
+                }
+                word = words[PKT_METADATA[mem_addr]]
             else:
                 word = self.mem.read32(mem_addr)
             mem_rdata = word
@@ -361,8 +378,6 @@ class ISS:
             if self.packet_v1 and funct3 <= 2:
                 rd_wdata = int.from_bytes(self.read_message(self.x[rs1] + i_imm, 1 << funct3), "big")
                 reg_we = True
-            elif self.packet_v1 and funct3 == 5:
-                raise CoreFault(1, pc, inst, inst)
             elif funct3 == 0:  # LB
                 rd_wdata = self.pkt.byte(off)
                 reg_we = True
@@ -384,6 +399,10 @@ class ISS:
                 rd_wdata = self.pkt.length
                 reg_we = True
             elif funct3 == 5:  # POP
+                if self.packet_v1:
+                    self.packet_releases.append((self.pkt.idx, int(self.pkt.valid), self.order))
+                    if self.pkt.valid:
+                        self.packet_read_fault = 0
                 self.pkt.pop()
                 pkt_pop = 1
                 reg_we = False

@@ -67,6 +67,8 @@ The packet-read controller, shared ordinary-load view, and three read-only metad
 
 ### Release
 
+Chunk 4 implements this handshake on the version 1 core and checks it with a synthetic descriptor owner. The owner holds the selected generation and valid state, including the empty state, until the request is accepted. If the owner violates that contract, the core withdraws the stale request and raises an internal fault. See [chunk 4 verification](chunk4_verification.md).
+
 - Request: `release_valid`, `release_ready`, and `release_request_t` (context generation).
 - Acceptance is the release completion point; there is no separate release response. Issue only after older work has drained and prevent younger message/command operations from overtaking it.
 - For the matching current context, advance the descriptor once, clear its read fault, advance context generation, and release one slot reference. An empty release is an accepted no-op with no storage or generation effect.

@@ -30,7 +30,9 @@ import nettsend_v1_pkg::*;
     input   logic   [31:0]  pkt_rdata,
 
     input   message_context_t pkt_context,
-    input   logic           pkt_release_complete,
+    output  logic           pkt_release_valid,
+    input   logic           pkt_release_ready,
+    output  release_request_t pkt_release,
     output  logic           pkt_req_valid,
     input   logic           pkt_req_ready,
     output  pkt_request_t   pkt_req,
@@ -120,6 +122,35 @@ import nettsend_v1_pkg::*;
     logic packet_stale;
     pkt_width_t packet_width;
     pkt_fault_t packet_fault;
+    logic release_ex, release_wait, release_pending, release_occupied;
+    logic release_mismatch, release_accept;
+
+    assign release_ex = PACKET_V1 && id_ex_reg.valid &&
+                        id_ex_reg.inst[6:0] == op_b_pkt && id_ex_reg.funct3 == pkt_f3_pop &&
+                        id_ex_reg.fault == NETTSEND_CORE_OK;
+    assign release_mismatch = release_pending &&
+                              (pkt_context.context_generation != pkt_release.context_generation ||
+                               pkt_context.valid != release_occupied);
+    assign pkt_release_valid = !rst && !halted && !fault_pending && release_pending && !release_mismatch;
+    assign release_accept = pkt_release_valid && pkt_release_ready;
+    assign release_wait = release_ex && !release_accept && !release_mismatch;
+
+    // A serialized side effect owns EX until its completion. SEND can use the
+    // same older-work drain and hold EX until its enqueue result arrives.
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            release_pending <= 0;
+            release_occupied <= 0;
+            pkt_release <= '0;
+        end else if (release_pending) begin
+            if (release_accept || release_mismatch)
+                release_pending <= 0;
+        end else if (release_ex && !serial_wait && !halted && !fault_pending && !mem_fault_now) begin
+            release_pending <= 1;
+            release_occupied <= pkt_context.valid;
+            pkt_release.context_generation <= pkt_context.context_generation;
+        end
+    end
 
     assign memory_op = ex_mem_reg.valid && (ex_mem_reg.mem_read || ex_mem_reg.mem_write);
     assign view_hit = PACKET_V1 && memory_op &&
@@ -127,7 +158,11 @@ import nettsend_v1_pkg::*;
     assign view_read = view_hit && ex_mem_reg.mem_read;
     assign metadata_hit = PACKET_V1 && memory_op &&
                           ex_mem_reg.mem_addr inside {NETTSEND_MMIO_BASE + NETTSEND_REG_ISA_VERSION,
-                          NETTSEND_MMIO_BASE + NETTSEND_REG_STATUS, NETTSEND_MMIO_BASE + NETTSEND_REG_MESSAGE_LENGTH};
+                          NETTSEND_MMIO_BASE + NETTSEND_REG_STATUS, NETTSEND_MMIO_BASE + NETTSEND_REG_MESSAGE_LENGTH,
+                          NETTSEND_MMIO_BASE + NETTSEND_REG_SEQUENCE_LO,
+                          NETTSEND_MMIO_BASE + NETTSEND_REG_SEQUENCE_HI,
+                          NETTSEND_MMIO_BASE + NETTSEND_REG_INGRESS_TIMESTAMP_LO,
+                          NETTSEND_MMIO_BASE + NETTSEND_REG_INGRESS_TIMESTAMP_HI};
 
     assign packet_ex = PACKET_V1 && id_ex_reg.valid &&
                        id_ex_reg.inst[6:0] == op_b_pkt && id_ex_reg.funct3 <= pkt_f3_lw &&
@@ -157,7 +192,7 @@ import nettsend_v1_pkg::*;
     if (PACKET_V1) begin : gen_packet_v1
         pkt_exec controller (
             .clk(clk), .rst(rst), .start(packet_start), .consume(packet_consume),
-            .release_complete(pkt_release_complete),
+            .release_complete(release_accept && release_occupied),
             .base_offset(view_read ? ex_mem_reg.mem_eff_addr - PACKET_VIEW_BASE : forwarded_rs1),
             .displacement(view_read ? 32'd0 : id_ex_reg.imm), .width(packet_width),
             .pkt_context(pkt_context),
@@ -184,7 +219,17 @@ import nettsend_v1_pkg::*;
         case (ex_mem_reg.mem_addr - NETTSEND_MMIO_BASE)
             NETTSEND_REG_ISA_VERSION: metadata_data = NETTSEND_ISA_VERSION;
             NETTSEND_REG_STATUS: metadata_data = pkt_status;
-            default: metadata_data = pkt_context.valid ? {16'd0, pkt_context.descriptor.message_length} : 32'd0;
+            NETTSEND_REG_MESSAGE_LENGTH:
+                metadata_data = pkt_context.valid ? {16'd0, pkt_context.descriptor.message_length} : 32'd0;
+            NETTSEND_REG_SEQUENCE_LO:
+                metadata_data = pkt_context.valid ? pkt_context.descriptor.feed_sequence[31:0] : 32'd0;
+            NETTSEND_REG_SEQUENCE_HI:
+                metadata_data = pkt_context.valid ? pkt_context.descriptor.feed_sequence[63:32] : 32'd0;
+            NETTSEND_REG_INGRESS_TIMESTAMP_LO:
+                metadata_data = pkt_context.valid ? pkt_context.descriptor.ingress_timestamp[31:0] : 32'd0;
+            NETTSEND_REG_INGRESS_TIMESTAMP_HI:
+                metadata_data = pkt_context.valid ? pkt_context.descriptor.ingress_timestamp[63:32] : 32'd0;
+            default: metadata_data = 0;
         endcase
     end
 
@@ -215,7 +260,7 @@ import nettsend_v1_pkg::*;
     // Counter reads/FENCE see all older architectural completions. MEM/WB still drain.
     assign serial_wait = id_ex_reg.valid && id_ex_reg.serializing &&
                          (ex_mem_reg.valid || mem_wb_reg.valid);
-    assign ex_hold = mem_busy || serial_wait || packet_wait;
+    assign ex_hold = mem_busy || serial_wait || packet_wait || release_wait;
     assign ex_candidate = !rst && !fault_pending && !halted && id_ex_reg.valid && !ex_hold;
     assign ex_fault_now = ex_candidate && (ex_fault != NETTSEND_CORE_OK) && !mem_fault_now;
     assign fault_event = mem_fault_now || ex_fault_now;
@@ -550,8 +595,9 @@ import nettsend_v1_pkg::*;
             end
             op_b_pkt: begin
                 uses_rs1_id = (funct3 <= 2);
+                serializing_id = PACKET_V1 && funct3 inside {NETTSEND_PKT_POP, NETTSEND_NET_SEND};
                 if (funct3 > 5 || (funct3 >= 3 && (rs1_s != 0 || i_imm != 0)) ||
-                    (funct3 == 5 && (if_id_reg.inst[11:7] != 0 || PACKET_V1)))
+                    (funct3 == 5 && if_id_reg.inst[11:7] != 0))
                     fault_id = NETTSEND_CORE_ILLEGAL_INSTRUCTION;
             end
             op_b_fence: begin
@@ -883,7 +929,10 @@ import nettsend_v1_pkg::*;
         else if (id_ex_reg.fault == NETTSEND_CORE_UNSUPPORTED_CSR)
             ex_fault_value = {20'd0, id_ex_reg.inst[31:20]};
         if (id_ex_reg.fault == NETTSEND_CORE_OK) begin
-            if (packet_ex && !view_read && packet_done && packet_stale) begin
+            if (release_ex && release_mismatch) begin
+                ex_fault = NETTSEND_CORE_INTERNAL;
+                ex_fault_value = pkt_release.context_generation[31:0];
+            end else if (packet_ex && !view_read && packet_done && packet_stale) begin
                 ex_fault = NETTSEND_CORE_INTERNAL;
                 ex_fault_value = packet_offset;
             end else if ((id_ex_reg.mem_read || id_ex_reg.mem_write) &&
@@ -926,7 +975,7 @@ import nettsend_v1_pkg::*;
         events.mem_complete = mem_fire && (ex_mem_reg.mem_read || ex_mem_reg.mem_write);
         events.mem_order = ex_mem_reg.order;
         events.pkt_read = ex_fire && id_ex_reg.inst[6:0] == op_b_pkt && id_ex_reg.funct3 <= 2;
-        events.pkt_pop = pkt_pop;
+        events.pkt_pop = PACKET_V1 ? release_accept : pkt_pop;
         events.pkt_order = id_ex_reg.order;
         events.csr_sample = ex_fire && id_ex_reg.csr_read;
         events.csr_order = id_ex_reg.order;
@@ -969,7 +1018,17 @@ import nettsend_v1_pkg::*;
         ex_hold && !fault_event && !fault_pending |=>
             rst || $stable({id_ex_reg.valid,id_ex_reg.inst,id_ex_reg.pc,id_ex_reg.order,id_ex_reg.imm}))
         else $fatal(1, "held instruction identity changed");
-    assert property (@(posedge clk) rst |-> !commit && !pkt_pop && dmem_rmask == 0 && dmem_wmask == 0)
+    assert property (@(posedge clk) disable iff (rst)
+        pkt_release_valid && !pkt_release_ready |=> release_mismatch ||
+            (pkt_release_valid && $stable(pkt_release)))
+        else $fatal(1, "release request changed under backpressure");
+    assert property (@(posedge clk) release_accept |->
+        release_ex && ex_fire && !ex_mem_reg.valid && !mem_wb_reg.valid && !pkt_req_valid && !pkt_rsp_ready)
+        else $fatal(1, "release accepted before older work drained");
+    assert property (@(posedge clk) disable iff (rst)
+        release_accept |=> !pkt_release_valid)
+        else $fatal(1, "release request was replayed after acceptance");
+    assert property (@(posedge clk) rst |-> !commit && !pkt_pop && !pkt_release_valid && dmem_rmask == 0 && dmem_wmask == 0)
         else $fatal(1, "architectural effect during reset");
     assert property (@(posedge clk) fault_pending |-> !ex_fire && !pkt_pop)
         else $fatal(1, "younger effect after fault");

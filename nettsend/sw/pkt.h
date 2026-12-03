@@ -51,13 +51,6 @@ static inline uint32_t pkt_len(void)
     return value;
 }
 
-#ifndef NETTSEND_PACKET_V1
-static inline void pkt_pop(void)
-{
-    __asm__ volatile(".insn i 0x0B, 0x5, x0, x0, 0" ::: "memory");
-}
-#endif
-
 #else
 
 #ifdef HOST_BUILD
@@ -105,13 +98,14 @@ static inline uint32_t pkt_len(void)
 #endif
 }
 
-#ifndef NETTSEND_PACKET_V1
-static inline void pkt_pop(void)
-{
-}
 #endif
 
+static inline void pkt_pop(void)
+{
+#if defined(SPOT_PKT_ISA) || defined(NETTSEND_PACKET_V1)
+    __asm__ volatile(".insn i 0x0B, 0x5, x0, x0, 0" ::: "memory");
 #endif
+}
 
 // Legacy names also returned unsigned byte and halfword values.
 static inline uint32_t pkt_lb(uint32_t offset) { return pkt_lbu(offset); }
@@ -122,6 +116,16 @@ static inline uint32_t pkt_status_word(void)
 {
     return *(const volatile uint32_t *)(NETTSEND_MMIO_BASE + NETTSEND_REG_STATUS);
 }
+
+#ifdef NETTSEND_ENABLE_SEND
+// Enable once the version 1 core has the SEND queue connected.
+static inline uint32_t net_send(void)
+{
+    uint32_t accepted;
+    __asm__ volatile(".insn i 0x0B, 0x6, %0, x0, 0" : "=r"(accepted) :: "memory");
+    return accepted;
+}
+#endif
 #endif
 
 #endif

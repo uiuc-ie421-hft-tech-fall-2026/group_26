@@ -171,6 +171,15 @@ Steps:
 
 **Done when:** one completed POP produces one release, flushed work produces none, and both complete workloads agree under randomized stalls. Save the initial comparison; it is not yet a network receive benchmark.
 
+### Chunk 4 completion checklist · December 2, 2026
+
+- [x] Serialize POP behind older MEM and WB work. Hold the captured generation until one valid/ready completion and correlate that handshake with retirement.
+- [x] Verify that only an occupied release advances the synthetic owner and clears its sticky fault. Check empty POP, stale generation, prior faults, and cancellation on reset.
+- [x] Check stable sequence and ingress timestamp halves before release and correct metadata after descriptor advance, including zero metadata when the queue is empty.
+- [x] Use the same memory-clobbered POP wrapper in both firmware builds. Provide the shared drain rule and an opt-in compiler wrapper for the later SEND integration.
+- [x] Pass 224 directed RTL/reference cases and 40 complete ELF runs. Verify identical strategy results using the same runtime replay batches under fixed and seeded stalls.
+- [x] Save cycle and retirement counts for the same replay region. See the [chunk 4 verification record](chunk4_verification.md).
+
 ## Chunk 5 - Build packet slots and descriptor ownership
 
 Depends on: chunk 4. Inject descriptors directly before adding a parser.
@@ -311,7 +320,7 @@ Existing commands are listed in the cache report. These additional names are pro
 | --- | --- | --- |
 | `test-core-contract` | Implemented in chunk 1 | Retirement, counters, visible faults, stall/redirect behavior, LLVM/reference checks. |
 | `test-elf` | Implemented in chunk 2 | Complete ordinary-load executable with synchronous memory and runtime bytes. |
-| `test-pkt-v1` | Implemented in chunk 3 | Bounded reads, request lifetime, context faults, and the ordinary-load view. Chunk 4 extends coverage to serialized release and paired ELFs. |
+| `test-pkt-v1` | Implemented in chunks 3–4 | Bounded reads, context faults, serialized release, and complete ordinary/custom ELF comparisons. |
 | `test-ownership` | Chunk 5 | Queue/slot generations, references, atomic publication and reuse. |
 | `test-rx` | Chunks 6-8 | Stream capture, validation, sequence accounting and complete receive path. |
 | `test-tx` | Chunks 9-10 | SEND semantics, immutable commands, checksums and serialized packet contents. |
@@ -326,6 +335,6 @@ Keep targeted tests fast and run the affected complete executable regression at 
 - [x] Chunk 1: validate retirement and add counters/fault visibility. See the completion checklist and verification report above.
 - [x] Chunk 2: run the full ordinary-load ELF on synchronous TCM. See the completion checklist and verification report above.
 - [x] Chunk 3: implement and verify synchronous bounded packet reads and the ordinary-load view.
-- [ ] Chunk 4: serialize release and compare both full workloads.
+- [x] Chunk 4: serialize release and compare both full workloads. The synthetic G1 simulation gate passed.
 
 This first sequence delivers a trustworthy CPU and packet interface before the receive parser, transmit path, or board-specific integration adds complexity. Do not start with a pipeline rewrite, a wider issue core, or NoC optimization; use the measured handler and implemented timing to choose later optimizations.

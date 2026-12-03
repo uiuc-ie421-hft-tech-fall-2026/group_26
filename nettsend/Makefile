@@ -156,10 +156,23 @@ lint-pkt-v1: contract-check check-verilator
 		-Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-EOFNEWLINE \
 		--top-module cpu_tcm -GPACKET_V1=1\'b1 $(CORE_PKGS) $(PIPE_SRCS) $(TCM_SRCS)
 
-test-pkt-v1: lint-pkt-v1
+V1_ELF_DIR := sim/obj_pkt_v1
+V1_ELFS := $(V1_ELF_DIR)/load.elf $(V1_ELF_DIR)/custom.elf
+V1_ELF_DEPS := sw/tick.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h sw/nettsend_v1.h
+
+$(V1_ELF_DIR)/load.elf: $(V1_ELF_DEPS)
+	@mkdir -p $(V1_ELF_DIR)
+	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) -DNETTSEND_PACKET_V1 sw/start.S sw/tick.c -o $@
+
+$(V1_ELF_DIR)/custom.elf: $(V1_ELF_DEPS)
+	@mkdir -p $(V1_ELF_DIR)
+	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) -DNETTSEND_PACKET_V1 -DSPOT_PKT_ISA sw/start.S sw/tick.c -o $@
+
+test-pkt-v1: lint-pkt-v1 $(V1_ELFS)
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_pkt_v1 \
 		-Mdir sim/obj_pkt_v1 $(CORE_PKGS) $(PIPE_SRCS) $(TCM_SRCS) sim/core_checker.sv sim/tb_pkt_v1.sv
 	$(PYTHON) tools/test_pkt_v1.py
+	$(PYTHON) tools/test_pkt_workload.py --nm "$(NM)"
 
 test-elf: sw/tick.elf lint-tcm
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_tcm_bank \

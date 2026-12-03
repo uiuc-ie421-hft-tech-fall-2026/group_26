@@ -1,4 +1,4 @@
-// Synthetic single-message storage with neighboring bytes and programmable stalls.
+// Synthetic descriptor replay, synchronous TCM, and programmable stalls.
 module tb_pkt_v1;
     import rv32i_types::*;
     import nettsend_v1_pkg::*;
@@ -6,7 +6,8 @@ module tb_pkt_v1;
     always #5 clk = ~clk;
 
     message_context_t pkt_context;
-    logic pkt_release_complete = 0;
+    logic pkt_release_valid, pkt_release_ready;
+    release_request_t pkt_release;
     logic pkt_req_valid, pkt_req_ready, pkt_rsp_valid, pkt_rsp_ready;
     pkt_request_t pkt_req;
     pkt_response_t pkt_rsp;
@@ -20,16 +21,107 @@ module tb_pkt_v1;
     core_trace_t trace;
     core_events_t events;
 
-    cpu_tcm #(.PACKET_V1(1)) dut (
+    localparam int SLOT_BYTES = 2048;
+    localparam int MAX_MESSAGES = 16;
+    localparam logic [63:0] GENERATION_BASE = 64'habcde000_ffffffff;
+    int head, message_count, release_delay, release_fd;
+    logic [63:0] generation_delta = 0;
+    logic [15:0] message_lengths [0:MAX_MESSAGES-1];
+    int delay_seed, start_offset;
+    logic [31:0] imem_addr, imem_rdata, dmem_addr, dmem_rdata, dmem_wdata;
+    logic [3:0] imem_rmask, dmem_rmask, dmem_wmask;
+    logic imem_resp, imem_error, dmem_resp, dmem_error;
+    int fetch_delay, data_delay;
+    bit wrong_path_pop_fetched;
+    logic [31:0] fetch_rng, data_rng, release_rng, packet_rng;
+
+    function automatic logic [31:0] advance_rng(input logic [31:0] previous);
+        logic [31:0] state;
+        state = previous ^ (previous << 13);
+        state = state ^ (state >> 17);
+        return state ^ (state << 5);
+    endfunction
+
+    function automatic int stall_cycles(input logic [31:0] state, input int slots);
+        return delay_seed == 0 ? 0 : int'(state % unsigned'(slots));
+    endfunction
+
+    always_comb begin
+        pkt_context = '0;
+        pkt_context.valid = head < message_count;
+        pkt_context.context_generation = (GENERATION_BASE + 64'(head)) ^ generation_delta;
+        if (pkt_context.valid) begin
+            pkt_context.descriptor.message_offset = 16'(start_offset);
+            pkt_context.descriptor.message_length = message_lengths[head];
+            pkt_context.descriptor.feed_sequence = 64'hfedcba98_76543210 + 64'(head);
+            pkt_context.descriptor.ingress_timestamp = 64'h89abcdef_01234567 + 64'(head);
+        end
+    end
+
+    assign pkt_release_ready = !rst && release_delay == 0;
+
+    // Delay forwarding a request to the actual synchronous RAM. Both
+    // instruction and data traffic may stall independently.
+    always @(posedge clk) begin
+        if (rst) begin
+            fetch_rng <= 32'(delay_seed) ^ 32'h23f68192;
+            data_rng <= 32'(delay_seed) ^ 32'h45b13f92;
+            release_rng <= 32'(delay_seed) ^ 32'hd42df869;
+            fetch_delay <= stall_cycles(32'(delay_seed), 7);
+            data_delay <= stall_cycles(32'(delay_seed), 5);
+            head <= 0;
+            wrong_path_pop_fetched <= 0;
+            release_delay <= delay_seed == 0 ? 0 : 2 + stall_cycles(32'(delay_seed), 5);
+        end else begin
+            if (imem_resp) begin
+                if (imem_addr == NETTSEND_RESET_PC + 4 && imem_rdata == 32'h0000500b)
+                    wrong_path_pop_fetched <= 1;
+                fetch_rng <= advance_rng(fetch_rng);
+                fetch_delay <= stall_cycles(fetch_rng, 11);
+            end else if (fetch_delay != 0 && |imem_rmask) begin
+                fetch_delay <= fetch_delay - 1;
+            end
+            if (dmem_resp) begin
+                data_rng <= advance_rng(data_rng);
+                data_delay <= stall_cycles(data_rng, 7);
+            end else if (data_delay != 0 && (|dmem_rmask || |dmem_wmask)) begin
+                data_delay <= data_delay - 1;
+            end
+            if (pkt_release_valid && pkt_release_ready) begin
+                if (pkt_release.context_generation != pkt_context.context_generation ||
+                    backend_busy || pkt_rsp_valid || |dmem_wmask || !events.pkt_pop)
+                    $fatal(1, "out-of-order, stale, or untraced release");
+                if (release_fd != 0)
+                    $fwrite(release_fd, "%016x %0d %0d\n",
+                            pkt_release.context_generation, pkt_context.valid, events.pkt_order);
+                if (pkt_context.valid)
+                    head <= head + 1;
+                release_rng <= advance_rng(release_rng);
+                release_delay <= stall_cycles(release_rng, 8);
+            end else if (pkt_release_valid && release_delay != 0) begin
+                release_delay <= release_delay - 1;
+            end
+        end
+    end
+
+    tcm_bank #(.BASE(NETTSEND_RESET_PC), .BYTES(NETTSEND_ITCM_BYTES), .READ_ONLY(1)) itcm (
+        .clk(clk), .rst(rst), .addr(imem_addr), .rmask(fetch_delay == 0 ? imem_rmask : 4'd0),
+        .wmask(4'd0), .wdata(32'd0), .rdata(imem_rdata), .resp(imem_resp), .error(imem_error)
+    );
+    tcm_bank #(.BASE(32'haaab0000), .BYTES(NETTSEND_DTCM_BYTES)) dtcm (
+        .clk(clk), .rst(rst), .addr(dmem_addr), .rmask(data_delay == 0 ? dmem_rmask : 4'd0),
+        .wmask(data_delay == 0 ? dmem_wmask : 4'd0), .wdata(dmem_wdata), .rdata(dmem_rdata),
+        .resp(dmem_resp), .error(dmem_error)
+    );
+    cpu_pipeline #(.PACKET_V1(1)) dut (
         .pkt_valid(1'b0), .pkt_len(16'd0), .pkt_pop(pkt_pop), .pkt_addr(), .pkt_rdata(32'd0), .*
     );
     core_checker checker_i (.*);
 
-    int start_offset;
-    logic [7:0] backing [0:2047];
+    logic [7:0] backing [0:SLOT_BYTES*MAX_MESSAGES-1];
     logic [31:0] assembled_data;
     bit backend_busy, reject, corrupt_generation;
-    int wait_count, request_count, delay_seed, ready_delay;
+    int wait_count, request_count, ready_delay;
     int rsp_count;
     int request_fd;
 
@@ -38,9 +130,9 @@ module tb_pkt_v1;
     always_comb begin
         assembled_data = 0;
         for (int k = 0; k < 4; k++)
-            if (k < int'(pkt_req.width) && pkt_req.offset + k + 32'(start_offset) < 32'd2048)
+            if (pkt_context.valid && k < int'(pkt_req.width) && pkt_req.offset + k + 32'(start_offset) < 32'd2048)
                 assembled_data = (assembled_data << 8) |
-                                 {24'd0, backing[32'(start_offset) + pkt_req.offset + k]};
+                                 {24'd0, backing[head*SLOT_BYTES + 32'(start_offset) + pkt_req.offset + k]};
     end
 
     always @(posedge clk) begin
@@ -49,7 +141,8 @@ module tb_pkt_v1;
             pkt_rsp_valid <= 0;
             pkt_rsp <= '0;
             wait_count <= 0;
-            ready_delay <= delay_seed % 6;
+            packet_rng <= 32'(delay_seed) ^ 32'hc48950af;
+            ready_delay <= stall_cycles(32'(delay_seed), 6);
             request_count <= 0;
             rsp_count <= 0;
         end else begin
@@ -70,7 +163,8 @@ module tb_pkt_v1;
                            pkt_req.width == NETTSEND_WIDTH_HALF ? 32'hffff0000 : 32'd0),
                     fault: reject ? NETTSEND_READ_BOUNDS : NETTSEND_READ_OK
                 };
-                wait_count <= (request_count * 11 + delay_seed) % 9;
+                packet_rng <= advance_rng(packet_rng);
+                wait_count <= stall_cycles(packet_rng, 9);
                 backend_busy <= 1;
             end
             if (backend_busy) begin
@@ -84,7 +178,8 @@ module tb_pkt_v1;
             if (pkt_rsp_valid && pkt_rsp_ready) begin
                 pkt_rsp_valid <= 0;
                 rsp_count <= rsp_count + 1;
-                ready_delay <= (request_count + delay_seed * 3) % 5;
+                packet_rng <= advance_rng(packet_rng);
+                ready_delay <= stall_cycles(packet_rng, 5);
             end
             if (pkt_pop) $fatal(1, "legacy POP escaped in version 1");
             if (rsp_count > request_count || request_count - rsp_count > 1)
@@ -98,7 +193,7 @@ module tb_pkt_v1;
     task automatic reset_core();
         rst = 1;
         #1;
-        if (pkt_req_valid || pkt_rsp_ready || pkt_pop) $fatal(1, "packet handshake escaped reset");
+        if (pkt_req_valid || pkt_rsp_ready || pkt_pop || pkt_release_valid) $fatal(1, "packet handshake escaped reset");
         repeat (3) @(negedge clk);
         if (pkt_read_fault != NETTSEND_READ_OK || pkt_rsp_valid || backend_busy)
             $fatal(1, "reset failed to cancel/clear packet state");
@@ -107,10 +202,11 @@ module tb_pkt_v1;
 
     initial begin
         string image, packet, trace_path, requests_path, state_path;
-        string mode;
-        bit absent, clear_check;
+        string mode, dtcm_path, dump_path, lengths_path, release_path;
         int length, fd, state_fd;
-        bit finished;
+        logic [31:0] exit_pc;
+        bit finished, check_exit;
+        int exit_status;
         if (!$value$plusargs("IMAGE=%s", image) || !$value$plusargs("PACKET=%s", packet) ||
             !$value$plusargs("TRACE=%s", trace_path) || !$value$plusargs("REQUESTS=%s", requests_path) ||
             !$value$plusargs("STATE=%s", state_path) || !$value$plusargs("LEN=%d", length) ||
@@ -118,32 +214,42 @@ module tb_pkt_v1;
             $fatal(1, "missing packet test input");
         mode = "normal";
         void'($value$plusargs("MODE=%s", mode));
-        absent = $test$plusargs("ABSENT");
-        clear_check = $test$plusargs("CLEAR");
         reject = mode == "reject";
         corrupt_generation = mode == "stale_reply";
-        pkt_context = '0;
-        pkt_context.valid = !absent;
-        pkt_context.context_generation = 64'habcde000_feed4321;
         start_offset = 11;
         void'($value$plusargs("START_OFFSET=%d", start_offset));
-        pkt_context.descriptor.message_offset = 16'(start_offset);
-        pkt_context.descriptor.message_length = 16'(length);
-        $readmemh(image, dut.itcm.words);
-        $readmemh(packet, backing);
+        message_count = $test$plusargs("ABSENT") ? 0 : 1;
+        message_lengths[0] = 16'(length);
+        if ($value$plusargs("LENGTHS=%s", lengths_path)) begin
+            if (!$value$plusargs("COUNT=%d", message_count) ||
+                message_count < 1 || message_count > MAX_MESSAGES)
+                $fatal(1, "bad synthetic replay count");
+            $readmemh(lengths_path, message_lengths, 0, message_count-1);
+        end
+        check_exit = $value$plusargs("EXIT_PC=%h", exit_pc);
+        if (check_exit && !$value$plusargs("EXIT_STATUS=%d", exit_status))
+            $fatal(1, "missing expected ELF status");
+        $readmemh(image, itcm.words);
+        if ($value$plusargs("DTCM=%s", dtcm_path))
+            $readmemh(dtcm_path, dtcm.words);
+        if (message_count != 0)
+            $readmemh(packet, backing, 0, message_count*SLOT_BYTES-1);
         reset_core();
 
-        if (mode == "reset_req" || mode == "reset_rsp" || mode == "reset_fault") begin
+        if (mode == "reset_req" || mode == "reset_rsp" || mode == "reset_fault" || mode == "reset_release") begin
             if (mode == "reset_req") wait (pkt_req_valid && !pkt_req_ready);
             else if (mode == "reset_rsp") wait (pkt_rsp_valid);
+            else if (mode == "reset_release") wait (pkt_release_valid && !pkt_release_ready);
             else wait (pkt_read_fault != NETTSEND_READ_OK);
             @(negedge clk);
             reset_core();
         end
 
         request_fd = $fopen(requests_path, "w");
+        if (!$value$plusargs("RELEASES=%s", release_path)) $fatal(1, "missing release log");
+        release_fd = $fopen(release_path, "w");
         fd = $fopen(trace_path, "w");
-        if (!request_fd || !fd) $fatal(1, "could not create packet test outputs");
+        if (!request_fd || !fd || !release_fd) $fatal(1, "could not create packet test outputs");
         $fwrite(fd, "order,pc,inst,rd,rd_wdata,mem_addr,mem_rmask,mem_wmask,mem_wdata,mem_rdata,pkt_pop\n");
         finished = 0;
         while (!finished) begin
@@ -153,15 +259,23 @@ module tb_pkt_v1;
                     trace.order, trace.pc, trace.inst, trace.reg_write ? trace.rd : 0, trace.rd_data,
                     trace.mem_addr, trace.mem_rmask, trace.mem_wmask, trace.mem_write_data,
                     trace.mem_read_data, trace.pkt_pop);
-                if (trace.inst == 32'h0000006f) finished = 1;
+                if (check_exit ? trace.pc == exit_pc : trace.inst == 32'h0000006f) begin
+                    if (check_exit && (trace.inst != 32'h0000006f ||
+                                       dut.regfile.data[10] != unsigned'(exit_status)))
+                        $fatal(1, "unexpected ELF exit instruction/status");
+                    finished = 1;
+                end
             end
             if (halted) finished = 1;
             @(negedge clk);
             // Deliberately violate the context hold contract after response capture.
-            if (mode == "stale_context" && dut.cpu_pipeline_i.packet_done)
-                pkt_context.context_generation ^= 64'h100000000;
+            if ((mode == "stale_context" && dut.packet_done) ||
+                (mode == "stale_release" && pkt_release_valid && !pkt_release_ready))
+                generation_delta ^= 64'h100000000;
         end
         if (request_count != rsp_count) $fatal(1, "unconsumed response");
+        if ($test$plusargs("CHECK_WRONG_POP") && !wrong_path_pop_fetched)
+            $fatal(1, "wrong-path POP never reached the fetch response interface");
         $fclose(fd);
         $fclose(request_fd);
         request_fd = 0;
@@ -170,19 +284,15 @@ module tb_pkt_v1;
         $fwrite(state_fd, "%0d %08x %08x %08x %0d %0d\n",
                 fault_code, fault_pc, fault_inst, fault_value, pkt_read_fault, pkt_status);
         $fclose(state_fd);
-        if (clear_check) begin
-            if (pkt_read_fault == NETTSEND_READ_OK) $fatal(1, "release test did not latch a fault");
-            pkt_release_complete = 1;
-            @(negedge clk);
-            pkt_release_complete = 0;
-            if (pkt_read_fault != NETTSEND_READ_OK || (pkt_status & NETTSEND_STATUS_READ_FAULT) != 0)
-                $fatal(1, "accepted external release did not clear the sticky fault");
-        end
+        $fclose(release_fd);
+        release_fd = 0;
+        if ($value$plusargs("DUMP=%s", dump_path))
+            $writememh(dump_path, dtcm.words);
         $finish;
     end
 
     initial begin
-        repeat (12000) @(posedge clk);
+        repeat (350000) @(posedge clk);
         $fatal(1, "packet test timed out");
     end
 endmodule
