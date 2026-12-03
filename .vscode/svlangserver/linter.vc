@@ -18,6 +18,7 @@
 +incdir+/Users/ethanliu/Desktop/IE421/ie421-497_SpOT/archive/OOO_core/verilator/hvl/verilator
 +incdir+/Users/ethanliu/Desktop/IE421/ie421-497_SpOT/nettsend/rtl
 +incdir+/Users/ethanliu/Desktop/IE421/ie421-497_SpOT/nettsend/rtl/memory
++incdir+/Users/ethanliu/Desktop/IE421/ie421-497_SpOT/nettsend/rtl/network
 +incdir+/Users/ethanliu/Desktop/IE421/ie421-497_SpOT/nettsend/rtl/pkg
 +incdir+/Users/ethanliu/Desktop/IE421/ie421-497_SpOT/nettsend/sim
 +incdir+/Users/ethanliu/Desktop/IE421/ie421-497_SpOT/nettsend/sim/sram
@@ -36,6 +37,7 @@
 +incdir+/Users/ethanliu/Desktop/IE421/ie421-497_SpOT/archive/OOO_core/verilator/hvl/verilator
 +incdir+/Users/ethanliu/Desktop/IE421/ie421-497_SpOT/nettsend/rtl
 +incdir+/Users/ethanliu/Desktop/IE421/ie421-497_SpOT/nettsend/rtl/memory
++incdir+/Users/ethanliu/Desktop/IE421/ie421-497_SpOT/nettsend/rtl/network
 +incdir+/Users/ethanliu/Desktop/IE421/ie421-497_SpOT/nettsend/rtl/pkg
 +incdir+/Users/ethanliu/Desktop/IE421/ie421-497_SpOT/nettsend/sim
 +incdir+/Users/ethanliu/Desktop/IE421/ie421-497_SpOT/nettsend/sim/sram
