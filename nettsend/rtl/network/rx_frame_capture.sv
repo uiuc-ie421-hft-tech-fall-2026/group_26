@@ -36,6 +36,7 @@ module rx_frame_capture
     input logic frame_ready,
     output captured_frame_t frame,
     output rx_stats_t stats,
+    output logic capture_busy,
     output logic [31:0] drop_fault
 );
     typedef struct packed {
@@ -71,6 +72,7 @@ module rx_frame_capture
     assign handoff_space = !frame_pending || frame_ready;
     assign discard_space = !discard_pending || discard_ready;
     assign discard_failed = discard_valid && discard_ready && discard_error;
+    assign capture_busy = !rst && (in_frame || frame_pending || discard_pending);
     assign drop_fault = rst ? 32'd0 : fault_q;
 
     always_comb begin

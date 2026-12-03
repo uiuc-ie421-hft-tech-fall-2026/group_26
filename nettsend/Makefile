@@ -74,6 +74,7 @@ TCM_SRCS := rtl/memory/tcm_bank.sv rtl/cpu_tcm.sv
 OWNERSHIP_SRCS := rtl/network/packet_store.sv rtl/network/slot_allocator.sv \
                   rtl/network/descriptor_queue.sv rtl/network/packet_ownership.sv
 RX_SRCS := rtl/network/rx_pkg.sv rtl/network/rx_stream_adapter.sv rtl/network/rx_frame_capture.sv
+FEED_SRCS := rtl/network/rx_feed_header.sv rtl/network/rx_feed_parser.sv rtl/network/rx_feed.sv
 
 MEM_SRCS := \
 	rtl/memory/icache_adapter.sv \
@@ -94,7 +95,7 @@ MMIO_HEX := $(patsubst %.s,%.hex,$(wildcard tests/mmio/*.s))
 .PHONY: all tools fixtures check host riscv asm sim check-verilator check-cache \
 	contract contract-check test-contract test-build test-memory-models test-core-contract lint-core \
 	test-pipeline test-icache test-dcache test-integration lint-tcm lint-pkt-v1 test-elf test-pkt-v1 \
-	lint-ownership test-ownership lint-rx test-rx bench test clean
+	lint-ownership test-ownership lint-rx test-rx test-rx-feed bench test clean
 
 all: tools fixtures host riscv asm sim
 
@@ -314,9 +315,12 @@ test-ownership: lint-ownership $(V1_ELFS)
 
 lint-rx: lint-ownership
 	$(VERILATOR) --lint-only --assert -Wall -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM \
-		--top-module rx_frame_capture rtl/pkg/nettsend_v1_pkg.sv $(RX_SRCS)
+		--top-module rx_feed rtl/pkg/nettsend_v1_pkg.sv $(RX_SRCS) $(OWNERSHIP_SRCS) $(FEED_SRCS)
 
-test-rx: lint-rx
+RX_FEED_WIDTHS ?= 4 16 64
+RX_FEED_SEEDS ?= 2 5 9 16
+
+test-rx: lint-rx test-rx-feed
 	@set -eu; for width in 4 16 64; do \
 	  dir=sim/obj_rx/bytes_$$width; mkdir -p $$dir; \
 	  $(VERILATOR) --binary --timing --assert -j 1 --timescale 1ns/1ps -Wall \
@@ -325,6 +329,22 @@ test-rx: lint-rx
 	    -Mdir $$dir rtl/pkg/nettsend_v1_pkg.sv $(RX_SRCS) $(OWNERSHIP_SRCS) sim/tb_rx_capture.sv; \
 	  for seed in 2 5 9 16; do $$dir/Vtb_rx_capture +SEED=$$seed; done; \
 	done
+
+test-rx-feed: lint-rx
+	@set -eu; for width in $(RX_FEED_WIDTHS); do \
+	  depth=16; if [ $$width = 4 ]; then depth=5; fi; \
+	  dir=sim/obj_rx_feed/bytes_$$width; mkdir -p $$dir; \
+	  $(VERILATOR) --binary --timing --assert -j 1 --timescale 1ns/1ps -Wall \
+	    -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-BLKSEQ \
+	    --top-module tb_rx_feed -GDATA_BYTES=$$width -GDESC_DEPTH=$$depth -Mdir $$dir \
+	    rtl/pkg/nettsend_v1_pkg.sv $(RX_SRCS) $(OWNERSHIP_SRCS) $(FEED_SRCS) sim/tb_rx_feed.sv; \
+	  $(PYTHON) tools/test_rx_feed.py --sim $$dir/Vtb_rx_feed --depth $$depth --seeds $(RX_FEED_SEEDS); \
+	done
+	@mkdir -p sim/obj_rx_feed/epoch
+	$(VERILATOR) --binary --timing --assert -j 1 --timescale 1ns/1ps -Wall \
+		-Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-BLKSEQ --top-module tb_rx_feed -GNEAR_EPOCH=1\'b1 \
+		-Mdir sim/obj_rx_feed/epoch rtl/pkg/nettsend_v1_pkg.sv $(RX_SRCS) $(OWNERSHIP_SRCS) $(FEED_SRCS) sim/tb_rx_feed.sv
+	$(PYTHON) tools/test_rx_feed.py --sim sim/obj_rx_feed/epoch/Vtb_rx_feed --depth 16 --seeds 2 --near-epoch
 
 # Legacy full-frame AXI/cache benchmark from main.
 BENCH_DIR := sim/obj_bench
@@ -360,4 +380,4 @@ clean:
 	rm -f tests/asm/*.hex tests/mmio/*.hex
 	rm -rf sim/obj sim/obj_pipeline sim/obj_icache sim/obj_dcache sim/obj_integration \
 		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover sim/obj_tcm_bank sim/obj_elf sim/obj_pkt_v1 sim/obj_bench \
-		sim/obj_ownership sim/obj_ownership_odd sim/obj_ownership_wrap sim/obj_owned sim/obj_rx
+		sim/obj_ownership sim/obj_ownership_odd sim/obj_ownership_wrap sim/obj_owned sim/obj_rx sim/obj_rx_feed

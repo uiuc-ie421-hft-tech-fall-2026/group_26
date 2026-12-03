@@ -102,7 +102,15 @@ Fault reason enums and feed-fault bitmap constants are generated. Unsupported-bu
 
 The generic single-clock receive source presents FCS-free bytes with explicit start and end markers. The first wire byte occupies bits 7:0. Nonfinal beats require every lane, and a final beat requires a nonempty contiguous prefix. The capture consumes every valid beat outside reset. Select the same width on capture and packet storage. The default receive beat is 16 bytes.
 
-Ingress time is the 64-bit receive-clock timestamp on the accepted start beat. Each completed-frame record transfers the filling slot token, length, ingress time, and accumulated MAC status to validation. The source supplies MAC errors with the affected frame by its final beat. The capture enforces the 1,514-byte length limit, drains drops through the end marker, and reports drop reasons using version 1 fault bits. Parser validation and feed-fault latching follow in chunks 7–8. See the [chunk 6 capture contract and verification](chunk6_verification.md).
+Ingress time is the 64-bit receive-clock timestamp on the accepted start beat. Each completed-frame record transfers the filling slot token, length, ingress time, and accumulated MAC status to validation. The source supplies MAC errors with the affected frame by its final beat. The capture enforces the 1,514-byte length limit, drains drops through the end marker, and reports drop reasons using version 1 fault bits. See the [chunk 6 capture contract and verification](chunk6_verification.md).
+
+## Feed validation and admission
+
+The single-clock receive wrapper selects one configured IPv4/UDP source and destination tuple, MoldUDP64 session, initial expected sequence, and stock-locate table. It validates a complete captured frame before reserving descriptors. The private validator reads require the filling slot token and an in-bounds range. CPU reads and validator reads share the synchronous packet bank port, with alternating grants under contention.
+
+All MoldUDP64 blocks in a valid data frame advance sequence, including filtered messages. The supported application message is the 36-byte ITCH Add Order A with side B or S. The descriptor points to the first ITCH byte and carries the configured symbol, capture timestamp, and timestamp from the successful descriptor reservation. A complete group publishes together after validation.
+
+Old duplicates are dropped. Gaps, partial overlaps, malformed configured traffic, checksum failures, and receive overflow latch a fault and disarm. The first fault of an incident advances the epoch. A matching end-of-session message closes the session and disarms. Explicit configuration or resynchronization requires disarm and drained receive work. The MMIO mapping of these controls follows in chunk 8. See the [chunk 7 feed contract and verification](chunk7_verification.md).
 
 ## Registers and byte order
 

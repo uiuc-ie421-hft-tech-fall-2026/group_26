@@ -244,6 +244,13 @@ Touch/add: frame validator, MoldUDP64 framer/sequence tracker, ITCH admission lo
 
 **Done when:** valid multi-message frames and all specified rejection/integrity cases match the reference. No malformed frame exposes candidate messages or out-of-bounds bytes.
 
+- [x] Validate Ethernet, IPv4, and UDP bounds, checksums, and the configured feed tuple. Count unsupported traffic separately.
+- [x] Read captured slots through a checked private port and validate every MoldUDP64 block before publishing any descriptors.
+- [x] Account for sequence before filtering. Handle heartbeats, end-of-session, duplicates, gaps, overlaps, and counter exhaustion.
+- [x] Validate ITCH Add Order lengths and sides, map configured stock locates, and publish the complete admitted group in sequence order.
+- [x] Latch receive faults, advance the integrity epoch, disarm, and require explicit resynchronization after draining pending work.
+- [x] Pass the reference replay, atomicity and reset tests, and full NettSend regression. See the [chunk 7 verification record](chunk7_verification.md).
+
 ## Chunk 8 - Integrate the receive path, MMIO, and control state
 
 Depends on: chunk 7. Closes G2.
@@ -334,7 +341,8 @@ Existing cache commands are listed in the cache report. The table tracks additio
 | `test-elf` | Implemented in chunk 2 | Complete ordinary-load executable with synchronous memory and runtime bytes. |
 | `test-pkt-v1` | Implemented in chunks 3–4 | Bounded reads, context faults, serialized release, and complete ordinary/custom ELF comparisons. |
 | `test-ownership` | Implemented in chunk 5 | Queue and slot generations, references, atomic publication, reuse, and CPU integration. |
-| `test-rx` | Capture implemented in chunk 6 | Stream packing, frame capture, drop handling, and slot contents. Chunks 7–8 extend this to protocol validation, sequence accounting, and the integrated receive path. |
+| `test-rx` | Implemented in chunks 6–7 | Stream capture, protocol validation, sequence accounting, and descriptor publication. |
+| `test-rx-feed` | Implemented in chunk 7 | Complete frame replay through capture, validation, admission, and the CPU packet port. |
 | `test-tx` | Chunks 9-10 | SEND semantics, immutable commands, checksums and serialized packet contents. |
 | `test-e2e` | Chunk 11 | Runtime replay through CPU to independently checked output packets. |
 | `bench-replay` | Chunk 11 | Reproducible latency distributions, load sweeps, drops and queue occupancy. |
@@ -350,5 +358,6 @@ Keep targeted tests fast and run the affected complete executable regression at 
 - [x] Chunk 4: serialize release and compare both full workloads. The synthetic G1 simulation gate passed.
 - [x] Chunk 5: add packet slots and descriptor ownership. The CPU passes with the real packet store and directly injected descriptors.
 - [x] Chunk 6: capture bounded receive frames into owned slots and hand them off for validation.
+- [x] Chunk 7: validate the configured market-data feed, track sequence and integrity, and publish admitted ITCH descriptors.
 
-This first sequence delivers a trustworthy CPU and packet interface before the receive parser, transmit path, or board-specific integration adds complexity. Do not start with a pipeline rewrite, a wider issue core, or NoC optimization; use the measured handler and implemented timing to choose later optimizations.
+Chunk 8 connects the validated receive path to CPU firmware and MMIO. Use the measured handler and implemented timing to choose later optimizations.

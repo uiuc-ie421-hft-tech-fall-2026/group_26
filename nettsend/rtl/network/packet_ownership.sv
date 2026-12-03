@@ -51,6 +51,17 @@ import nettsend_v1_pkg::*;
     output logic pkt_release_ready, release_stale,
     input release_request_t pkt_release,
 
+    input logic frame_read_valid,
+    output logic frame_read_ready,
+    input logic [7:0] frame_read_slot,
+    input logic [63:0] frame_read_generation,
+    input logic [15:0] frame_read_offset,
+    input pkt_width_t frame_read_width,
+    output logic frame_rsp_valid,
+    input logic frame_rsp_ready,
+    output logic [31:0] frame_rsp_data,
+    output pkt_fault_t frame_rsp_fault,
+
     output logic [15:0] occupancy,
     output logic generation_exhausted
 );
@@ -68,8 +79,8 @@ import nettsend_v1_pkg::*;
     logic [15:0] write_size;
     logic first_write;
     logic [31:0] read_data;
-    logic req_accept, rsp_pending;
-    pkt_fault_t req_fault, rsp_fault;
+    logic req_accept, rsp_pending, frame_accept, frame_pending, favor_frame, memory_read, frame_write_conflict;
+    pkt_fault_t req_fault, rsp_fault, frame_fault, saved_frame_fault;
     logic [63:0] rsp_generation;
     message_descriptor_t head_descriptor;
 
@@ -138,12 +149,34 @@ import nettsend_v1_pkg::*;
             req_fault = NETTSEND_READ_BOUNDS;
     end
 
-    assign pkt_req_ready = !rst && !rsp_pending;
+    always_comb begin
+        frame_fault = NETTSEND_READ_STALE;
+        if (filling_token(frame_read_slot, frame_read_generation)) begin
+            frame_fault = NETTSEND_READ_OK;
+            if (!(frame_read_width inside {NETTSEND_WIDTH_BYTE, NETTSEND_WIDTH_HALF, NETTSEND_WIDTH_WORD}) ||
+                {1'b0, frame_read_offset} + 17'(frame_read_width) > {1'b0, written[INDEX_BITS'(frame_read_slot)]})
+                frame_fault = NETTSEND_READ_BOUNDS;
+        end
+    end
+
+    // Both requesters share the bank read port. The selected response holds the
+    // bank output until consumption, and contention alternates at acceptance.
+    assign frame_write_conflict = write_valid && write_ready && !write_error && write_slot == frame_read_slot;
+    assign pkt_req_ready = !rst && !rsp_pending && !frame_pending &&
+                           (!frame_read_valid || frame_write_conflict || !favor_frame);
+    assign frame_read_ready = !rst && !rsp_pending && !frame_pending &&
+                              (!pkt_req_valid || favor_frame) && !frame_write_conflict;
     assign req_accept = pkt_req_valid && pkt_req_ready;
+    assign frame_accept = frame_read_valid && frame_read_ready;
+    assign memory_read = (req_accept && req_fault == NETTSEND_READ_OK) ||
+                         (frame_accept && frame_fault == NETTSEND_READ_OK);
     assign pkt_rsp_valid = !rst && rsp_pending;
     assign pkt_rsp = '{context_generation: rsp_generation,
                        data: rsp_fault == NETTSEND_READ_OK ? read_data : 32'd0,
                        fault: rsp_fault};
+    assign frame_rsp_valid = !rst && frame_pending;
+    assign frame_rsp_fault = saved_frame_fault;
+    assign frame_rsp_data = saved_frame_fault == NETTSEND_READ_OK ? read_data : 32'd0;
     assign release_stale = !rst && pkt_release_valid &&
                            (pkt_release.context_generation != context_generation ||
                             (pkt_context.valid && !possession_ok));
@@ -159,6 +192,9 @@ import nettsend_v1_pkg::*;
             rsp_pending <= 0;
             rsp_generation <= 0;
             rsp_fault <= NETTSEND_READ_OK;
+            frame_pending <= 0;
+            saved_frame_fault <= NETTSEND_READ_OK;
+            favor_frame <= 0;
             context_generation <= CONTEXT_GENERATION_RESET;
             context_exhausted <= 0;
             reserved_slot <= 0;
@@ -176,6 +212,14 @@ import nettsend_v1_pkg::*;
                 rsp_pending <= 1;
                 rsp_generation <= pkt_req.context_generation;
                 rsp_fault <= req_fault;
+                favor_frame <= 1;
+            end
+            if (frame_rsp_valid && frame_rsp_ready)
+                frame_pending <= 0;
+            if (frame_accept) begin
+                frame_pending <= 1;
+                saved_frame_fault <= frame_fault;
+                favor_frame <= 0;
             end
             if (pop || (publish && group_count != 0 && occupancy == 0))
                 context_generation <= context_generation + 64'd1;
@@ -206,8 +250,9 @@ import nettsend_v1_pkg::*;
     packet_store #(.SLOT_COUNT(SLOT_COUNT), .SLOT_BYTES(SLOT_BYTES), .WRITE_BYTES(WRITE_BYTES)) store (
         .clk(clk), .write_enable(write_valid && write_ready && !write_error), .write_slot(write_slot),
         .write_offset(write_offset), .write_data(write_data), .write_keep(write_keep),
-        .read_enable(req_accept && req_fault == NETTSEND_READ_OK), .read_slot(head_descriptor.slot),
-        .read_offset(head_descriptor.message_offset + pkt_req.offset[15:0]), .read_width(pkt_req.width),
+        .read_enable(memory_read), .read_slot(frame_accept ? frame_read_slot : head_descriptor.slot),
+        .read_offset(frame_accept ? frame_read_offset : head_descriptor.message_offset + pkt_req.offset[15:0]),
+        .read_width(frame_accept ? frame_read_width : pkt_req.width),
         .read_data(read_data)
     );
 
@@ -221,6 +266,11 @@ import nettsend_v1_pkg::*;
     assert property (@(posedge clk) disable iff (rst)
         pkt_rsp_valid && !pkt_rsp_ready |=> pkt_rsp_valid && $stable(pkt_rsp))
         else $fatal(1, "packet response changed before capture");
+    assert property (@(posedge clk) disable iff (rst)
+        frame_rsp_valid && !frame_rsp_ready |=> frame_rsp_valid && $stable({frame_rsp_fault, frame_rsp_data}))
+        else $fatal(1, "private frame response changed before capture");
+    assert property (@(posedge clk) disable iff (rst) !(req_accept && frame_accept))
+        else $fatal(1, "two readers accepted by one packet store port");
     assert property (@(posedge clk) disable iff (rst)
         pkt_context.valid && !pop |=> $stable(pkt_context))
         else $fatal(1, "descriptor changed without releasing the head");

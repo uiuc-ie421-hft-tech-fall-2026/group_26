@@ -57,7 +57,7 @@ module tb_rx_capture
     assign write_error = owner_write_error || fail_write;
     assign discard_ready = owner_discard_ready && !block_discard;
 
-    rx_frame_capture #(.DATA_BYTES(DATA_BYTES)) capture (.*);
+    rx_frame_capture #(.DATA_BYTES(DATA_BYTES)) capture (.capture_busy(), .*);
     packet_ownership #(.WRITE_BYTES(DATA_BYTES)) owner (
         .clk(clk), .rst(rst),
         .alloc_valid(alloc_valid), .alloc_ready(alloc_ready), .alloc_slot(alloc_slot),
@@ -75,7 +75,10 @@ module tb_rx_capture
         .pkt_req_valid(pkt_req_valid), .pkt_req_ready(pkt_req_ready), .pkt_req(pkt_req),
         .pkt_rsp_valid(pkt_rsp_valid), .pkt_rsp_ready(pkt_rsp_ready), .pkt_rsp(pkt_rsp),
         .pkt_release_valid(pkt_release_valid), .pkt_release_ready(pkt_release_ready), .pkt_release(pkt_release),
-        .release_stale(release_stale), .occupancy(occupancy), .generation_exhausted()
+        .release_stale(release_stale), .occupancy(occupancy), .generation_exhausted(),
+        .frame_read_valid(1'b0), .frame_read_ready(), .frame_read_slot('0), .frame_read_generation('0),
+        .frame_read_offset('0), .frame_read_width(NETTSEND_WIDTH_BYTE),
+        .frame_rsp_valid(), .frame_rsp_ready(1'b0), .frame_rsp_data(), .frame_rsp_fault()
     );
 
     task automatic require(input bit passes, input string description);

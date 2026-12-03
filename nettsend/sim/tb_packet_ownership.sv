@@ -35,6 +35,14 @@ module tb_packet_ownership
     release_request_t pkt_release;
     logic [15:0] occupancy;
     logic generation_exhausted;
+    logic frame_read_valid = 0, frame_read_ready;
+    logic [7:0] frame_read_slot;
+    logic [63:0] frame_read_generation;
+    logic [15:0] frame_read_offset;
+    pkt_width_t frame_read_width;
+    logic frame_rsp_valid, frame_rsp_ready = 0;
+    logic [31:0] frame_rsp_data;
+    pkt_fault_t frame_rsp_fault;
 
     packet_ownership #(
         .SLOT_COUNT(SLOT_COUNT), .SLOT_BYTES(SLOT_BYTES), .DESC_DEPTH(DESC_DEPTH),
@@ -198,6 +206,45 @@ module tb_packet_ownership
         pkt_rsp_ready = 0;
         require(!pkt_rsp_valid, "response replayed after capture");
         read_checks++;
+    endtask
+
+    task automatic read_private(input token_t token, input int offset, input pkt_fault_t fault);
+        logic [31:0] data;
+        data = 0;
+        if (fault == NETTSEND_READ_OK)
+            for (int i = 0; i < 4; i++) data = (data << 8) | {24'd0, source_byte(23, offset + i)};
+        frame_read_slot = token.slot;
+        frame_read_generation = token.generation;
+        frame_read_offset = 16'(offset);
+        frame_read_width = NETTSEND_WIDTH_WORD;
+        frame_read_valid = 1;
+        #1;
+        require(frame_read_ready && !frame_rsp_valid, "private request was not accepted synchronously");
+        next_edge();
+        frame_read_valid = 0;
+        repeat (3) begin
+            require(frame_rsp_valid && frame_rsp_fault == fault && frame_rsp_data == data && !pkt_req_ready,
+                    "private response incorrect or changed before consumption");
+            next_edge();
+        end
+        frame_rsp_ready = 1;
+        next_edge();
+        frame_rsp_ready = 0;
+        require(!frame_rsp_valid, "private response replayed after consumption");
+    endtask
+
+    task automatic private_reads();
+        token_t token, reused;
+        allocate(token);
+        fill(token, 23, 7);
+        read_private(token, 3, NETTSEND_READ_OK);
+        read_private(token, 4, NETTSEND_READ_BOUNDS);
+        discard_frame(token);
+        allocate(reused);
+        require(reused.slot == token.slot && reused.generation != token.generation, "test did not reuse the slot");
+        fill(reused, 23, 7);
+        read_private(token, 3, NETTSEND_READ_STALE);
+        discard_frame(reused);
     endtask
 
     task automatic reset_all();
@@ -399,6 +446,7 @@ module tb_packet_ownership
         if (NEAR_WRAP) begin
             exhaustion();
         end else begin
+            private_reads();
             directed();
             randomized(seed);
             allocate(token);

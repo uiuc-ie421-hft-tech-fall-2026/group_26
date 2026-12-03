@@ -41,7 +41,10 @@ module tb_owned_workload;
 
     packet_ownership #(.CONTEXT_GENERATION_RESET(FIRST_GENERATION - 64'd1)) owner (
         .discard_valid(1'b0), .discard_ready(), .discard_error(),
-        .discard_slot(8'd0), .discard_generation(64'd0), .abort_valid(1'b0), .abort_ready(), .*
+        .discard_slot(8'd0), .discard_generation(64'd0), .abort_valid(1'b0), .abort_ready(),
+        .frame_read_valid(1'b0), .frame_read_ready(), .frame_read_slot('0), .frame_read_generation('0),
+        .frame_read_offset('0), .frame_read_width(NETTSEND_WIDTH_BYTE),
+        .frame_rsp_valid(), .frame_rsp_ready(1'b0), .frame_rsp_data(), .frame_rsp_fault(), .*
     );
     cpu_tcm #(.PACKET_V1(1)) cpu (
         .rst(cpu_rst), .pkt_valid(1'b0), .pkt_len(16'd0), .pkt_pop(), .pkt_addr(), .pkt_rdata(32'd0), .*
