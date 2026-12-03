@@ -7,7 +7,8 @@ import nettsend_v1_pkg::*;
     parameter int SLOT_BYTES = NETTSEND_FRAME_SLOT_BYTES,
     parameter int DESC_DEPTH = NETTSEND_RX_DESCRIPTOR_DEPTH,
     parameter logic [63:0] SLOT_GENERATION_RESET = 64'd0,
-    parameter logic [63:0] CONTEXT_GENERATION_RESET = 64'd0
+    parameter logic [63:0] CONTEXT_GENERATION_RESET = 64'd0,
+    parameter int WRITE_BYTES = 4
 ) (
     input logic clk, rst,
     input logic alloc_valid,
@@ -20,8 +21,8 @@ import nettsend_v1_pkg::*;
     input logic [7:0] write_slot,
     input logic [63:0] write_generation,
     input logic [15:0] write_offset,
-    input logic [31:0] write_data,
-    input logic [3:0] write_keep,
+    input logic [8*WRITE_BYTES-1:0] write_data,
+    input logic [WRITE_BYTES-1:0] write_keep,
 
     input logic discard_valid,
     output logic discard_ready, discard_error,
@@ -54,6 +55,7 @@ import nettsend_v1_pkg::*;
     output logic generation_exhausted
 );
     localparam int INDEX_BITS = SLOT_COUNT <= 1 ? 1 : $clog2(SLOT_COUNT);
+    localparam int WRITE_ALIGN_BITS = $clog2(WRITE_BYTES);
     logic [SLOT_COUNT-1:0] filling;
     logic [63:0] generations [SLOT_COUNT];
     logic [15:0] written [SLOT_COUNT], references [SLOT_COUNT];
@@ -63,7 +65,8 @@ import nettsend_v1_pkg::*;
     logic staging, can_reserve, stage_space, group_complete;
     logic seal, publish, abort_stage, discard, pop, release_accept;
     logic slot_exhausted, context_exhausted, possession_ok;
-    logic [2:0] write_size;
+    logic [15:0] write_size;
+    logic first_write;
     logic [31:0] read_data;
     logic req_accept, rsp_pending;
     pkt_fault_t req_fault, rsp_fault;
@@ -76,18 +79,17 @@ import nettsend_v1_pkg::*;
         return filling[INDEX_BITS'(slot)] && generations[INDEX_BITS'(slot)] == generation;
     endfunction
 
+    // The receive source can write its first beat on the allocation edge.
+    assign first_write = alloc_valid && alloc_ready &&
+                         write_slot == alloc_slot && write_generation == alloc_generation;
+    assign write_size = 16'($countones(write_keep));
+
     always_comb begin
-        case (write_keep)
-            4'b0001: write_size = 1;
-            4'b0011: write_size = 2;
-            4'b0111: write_size = 3;
-            4'b1111: write_size = 4;
-            default: write_size = 0;
-        endcase
         write_error = 1;
-        if (filling_token(write_slot, write_generation))
-            write_error = write_size == 0 || write_offset[1:0] != 0 ||
-                          write_offset != written[INDEX_BITS'(write_slot)] ||
+        if (first_write || filling_token(write_slot, write_generation))
+            write_error = write_keep == '0 || (write_keep & (write_keep + 1'b1)) != '0 ||
+                          write_offset[WRITE_ALIGN_BITS-1:0] != 0 ||
+                          write_offset != (first_write ? 16'd0 : written[INDEX_BITS'(write_slot)]) ||
                           int'(write_offset) + int'(write_size) > SLOT_BYTES;
     end
 
@@ -201,7 +203,7 @@ import nettsend_v1_pkg::*;
         .group_complete(group_complete), .commit_group(publish), .abort_group(abort_stage),
         .pop(pop), .occupancy(occupancy), .head_descriptor(head_descriptor)
     );
-    packet_store #(.SLOT_COUNT(SLOT_COUNT), .SLOT_BYTES(SLOT_BYTES)) store (
+    packet_store #(.SLOT_COUNT(SLOT_COUNT), .SLOT_BYTES(SLOT_BYTES), .WRITE_BYTES(WRITE_BYTES)) store (
         .clk(clk), .write_enable(write_valid && write_ready && !write_error), .write_slot(write_slot),
         .write_offset(write_offset), .write_data(write_data), .write_keep(write_keep),
         .read_enable(req_accept && req_fault == NETTSEND_READ_OK), .read_slot(head_descriptor.slot),
@@ -211,8 +213,9 @@ import nettsend_v1_pkg::*;
 
 `ifndef SYNTHESIS
     initial begin
-        assert (SLOT_COUNT >= 1 && SLOT_COUNT <= 256 && SLOT_BYTES >= 4 &&
-                SLOT_BYTES <= 65532 && SLOT_BYTES % 4 == 0 && DESC_DEPTH >= 1 && DESC_DEPTH <= 65535)
+        assert (SLOT_COUNT >= 1 && SLOT_COUNT <= 256 && WRITE_BYTES >= 4 && WRITE_BYTES <= 64 &&
+                (WRITE_BYTES & (WRITE_BYTES - 1)) == 0 && SLOT_BYTES >= WRITE_BYTES &&
+                SLOT_BYTES <= 65532 && SLOT_BYTES % WRITE_BYTES == 0 && DESC_DEPTH >= 1 && DESC_DEPTH <= 65535)
             else $fatal(1, "invalid packet ownership dimensions");
     end
     assert property (@(posedge clk) disable iff (rst)

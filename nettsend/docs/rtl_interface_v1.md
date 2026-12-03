@@ -98,6 +98,12 @@ Reset suppresses all acceptance/enqueue/release pulses, cancels pending requests
 
 Fault reason enums and feed-fault bitmap constants are generated. Unsupported-but-valid traffic is counted/filtered; it is not automatically a feed-integrity failure. Gaps, resource overflow, overlaps, configured-session violations, and required validation failures disarm ticket production as specified by the receive contract. Reconfiguration requires disarm, discard/drain, epoch advance, state clear, and explicit rearm; a sticky feed fault additionally requires RESYNC.
 
+## Receive frame capture
+
+The generic single-clock receive source presents FCS-free bytes with explicit start and end markers. The first wire byte occupies bits 7:0. Nonfinal beats require every lane, and a final beat requires a nonempty contiguous prefix. The capture consumes every valid beat outside reset. Select the same width on capture and packet storage. The default receive beat is 16 bytes.
+
+Ingress time is the 64-bit receive-clock timestamp on the accepted start beat. Each completed-frame record transfers the filling slot token, length, ingress time, and accumulated MAC status to validation. The source supplies MAC errors with the affected frame by its final beat. The capture enforces the 1,514-byte length limit, drains drops through the end marker, and reports drop reasons using version 1 fault bits. Parser validation and feed-fault latching follow in chunks 7–8. See the [chunk 6 capture contract and verification](chunk6_verification.md).
+
 ## Registers and byte order
 
 The JSON lists the exact register offsets/access modes from PDF section 7, including sequence and timestamp halves. All local registers are aligned 32-bit little-endian accesses; reject unsupported offsets, writes to read-only registers, reads from write-only registers, and subword control accesses with a visible bus fault.

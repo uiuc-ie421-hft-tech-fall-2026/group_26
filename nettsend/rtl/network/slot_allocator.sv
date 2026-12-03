@@ -11,7 +11,7 @@ module slot_allocator #(
     output logic generation_exhausted,
     input logic accepted_write,
     input logic [7:0] write_slot,
-    input logic [2:0] write_size,
+    input logic [15:0] write_size,
     input logic seal, publish, abort_stage,
     input logic [7:0] seal_slot, stage_slot,
     input logic [15:0] publish_count,
@@ -64,8 +64,12 @@ module slot_allocator #(
                 generations[INDEX_BITS'(allocate_slot)] <= allocate_generation;
                 written[INDEX_BITS'(allocate_slot)] <= 0;
             end
-            if (accepted_write)
-                written[INDEX_BITS'(write_slot)] <= written[INDEX_BITS'(write_slot)] + {13'd0, write_size};
+            if (accepted_write) begin
+                if (allocate_valid && allocate_ready && allocate_slot == write_slot)
+                    written[INDEX_BITS'(write_slot)] <= write_size;
+                else
+                    written[INDEX_BITS'(write_slot)] <= written[INDEX_BITS'(write_slot)] + write_size;
+            end
             if (seal)
                 filling[INDEX_BITS'(seal_slot)] <= 0;
             if (discard) begin
@@ -95,7 +99,9 @@ module slot_allocator #(
         (publish || abort_stage) |-> allocated[INDEX_BITS'(stage_slot)] && !filling[INDEX_BITS'(stage_slot)] && references[INDEX_BITS'(stage_slot)] == 0)
         else $fatal(1, "staged frame lost its reservation");
     assert property (@(posedge clk) disable iff (rst)
-        (accepted_write |-> allocated[INDEX_BITS'(write_slot)] && filling[INDEX_BITS'(write_slot)] && references[INDEX_BITS'(write_slot)] == 0))
+        accepted_write |-> ((allocate_valid && allocate_ready && allocate_slot == write_slot) ||
+                            (allocated[INDEX_BITS'(write_slot)] && filling[INDEX_BITS'(write_slot)] &&
+                             references[INDEX_BITS'(write_slot)] == 0)))
         else $fatal(1, "write to a published or free slot");
 `endif
 endmodule

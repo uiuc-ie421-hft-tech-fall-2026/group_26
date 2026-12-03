@@ -73,6 +73,7 @@ CORE_PKGS := rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv
 TCM_SRCS := rtl/memory/tcm_bank.sv rtl/cpu_tcm.sv
 OWNERSHIP_SRCS := rtl/network/packet_store.sv rtl/network/slot_allocator.sv \
                   rtl/network/descriptor_queue.sv rtl/network/packet_ownership.sv
+RX_SRCS := rtl/network/rx_pkg.sv rtl/network/rx_stream_adapter.sv rtl/network/rx_frame_capture.sv
 
 MEM_SRCS := \
 	rtl/memory/icache_adapter.sv \
@@ -92,7 +93,8 @@ MMIO_HEX := $(patsubst %.s,%.hex,$(wildcard tests/mmio/*.s))
 
 .PHONY: all tools fixtures check host riscv asm sim check-verilator check-cache \
 	contract contract-check test-contract test-build test-memory-models test-core-contract lint-core \
-	test-pipeline test-icache test-dcache test-integration lint-tcm lint-pkt-v1 test-elf test-pkt-v1 lint-ownership test-ownership bench test clean
+	test-pipeline test-icache test-dcache test-integration lint-tcm lint-pkt-v1 test-elf test-pkt-v1 \
+	lint-ownership test-ownership lint-rx test-rx bench test clean
 
 all: tools fixtures host riscv asm sim
 
@@ -310,6 +312,20 @@ test-ownership: lint-ownership $(V1_ELFS)
 		$(CORE_PKGS) $(PIPE_SRCS) $(TCM_SRCS) $(OWNERSHIP_SRCS) sim/core_checker.sv sim/tb_owned_workload.sv
 	$(PYTHON) tools/test_pkt_workload.py --owned --nm "$(NM)"
 
+lint-rx: lint-ownership
+	$(VERILATOR) --lint-only --assert -Wall -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM \
+		--top-module rx_frame_capture rtl/pkg/nettsend_v1_pkg.sv $(RX_SRCS)
+
+test-rx: lint-rx
+	@set -eu; for width in 4 16 64; do \
+	  dir=sim/obj_rx/bytes_$$width; mkdir -p $$dir; \
+	  $(VERILATOR) --binary --timing --assert -j 1 --timescale 1ns/1ps -Wall \
+	    -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY -Wno-BLKSEQ \
+	    --top-module tb_rx_capture -GDATA_BYTES=$$width \
+	    -Mdir $$dir rtl/pkg/nettsend_v1_pkg.sv $(RX_SRCS) $(OWNERSHIP_SRCS) sim/tb_rx_capture.sv; \
+	  for seed in 2 5 9 16; do $$dir/Vtb_rx_capture +SEED=$$seed; done; \
+	done
+
 # Legacy full-frame AXI/cache benchmark from main.
 BENCH_DIR := sim/obj_bench
 BENCH_DEPS := sw/tick_bench.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h sw/nettsend_v1.h
@@ -336,7 +352,7 @@ bench: $(BENCH_DIR)/host $(BENCH_DIR)/load.hex $(BENCH_DIR)/custom.hex check-ver
 		$(PIPE_SRCS) $(MEM_SRCS) sim/dram_model.sv sim/core_checker.sv sim/pkt_axis_feeder.sv sim/tb_bench.sv
 	$(PYTHON) tools/run_bench.py --nm "$(NM)" --seeds $(BENCH_SEEDS)
 
-test: test-build test-contract test-memory-models test-core-contract test-elf test-pkt-v1 test-ownership sim test-pipeline test-icache test-dcache test-integration bench
+test: test-build test-contract test-memory-models test-core-contract test-elf test-pkt-v1 test-ownership test-rx sim test-pipeline test-icache test-dcache test-integration bench
 	@echo "PASS all NettSend tests"
 
 clean:
@@ -344,4 +360,4 @@ clean:
 	rm -f tests/asm/*.hex tests/mmio/*.hex
 	rm -rf sim/obj sim/obj_pipeline sim/obj_icache sim/obj_dcache sim/obj_integration \
 		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover sim/obj_tcm_bank sim/obj_elf sim/obj_pkt_v1 sim/obj_bench \
-		sim/obj_ownership sim/obj_ownership_odd sim/obj_ownership_wrap sim/obj_owned
+		sim/obj_ownership sim/obj_ownership_odd sim/obj_ownership_wrap sim/obj_owned sim/obj_rx

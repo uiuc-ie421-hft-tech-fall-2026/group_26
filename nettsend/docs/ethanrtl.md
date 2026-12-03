@@ -220,6 +220,12 @@ Touch/add: `rtl/network/rx_stream_adapter.sv`, `rx_frame_capture.sv`, stream sou
 
 **Done when:** capture is correct across partial final beats, malformed boundaries, oversize frames, MAC errors, bursts, resource exhaustion, and reset. Timestamp boundaries are documented.
 
+- [x] Normalize a configurable FCS-free receive stream and timestamp the first accepted beat in the receive clock domain.
+- [x] Write one beat per cycle into an allocated slot. Enforce the 1,514-byte limit and validate full interior beats and partial final beats.
+- [x] Drain oversized, malformed, and resource-starved frames through end of frame. Count drops and return any acquired slot.
+- [x] Preserve status through the final beat. Hand off a completed slot only after its last write succeeds and the frame has no capture errors.
+- [x] Verify burst traffic, concurrent packet reads, late MAC errors, and reset with the real packet store and slot allocator. See the [chunk 6 verification record](chunk6_verification.md).
+
 ## Chunk 7 - Validate, frame, and admit real market messages
 
 Depends on: chunk 6.
@@ -328,7 +334,7 @@ Existing cache commands are listed in the cache report. The table tracks additio
 | `test-elf` | Implemented in chunk 2 | Complete ordinary-load executable with synchronous memory and runtime bytes. |
 | `test-pkt-v1` | Implemented in chunks 3–4 | Bounded reads, context faults, serialized release, and complete ordinary/custom ELF comparisons. |
 | `test-ownership` | Implemented in chunk 5 | Queue and slot generations, references, atomic publication, reuse, and CPU integration. |
-| `test-rx` | Chunks 6-8 | Stream capture, validation, sequence accounting and complete receive path. |
+| `test-rx` | Capture implemented in chunk 6 | Stream packing, frame capture, drop handling, and slot contents. Chunks 7–8 extend this to protocol validation, sequence accounting, and the integrated receive path. |
 | `test-tx` | Chunks 9-10 | SEND semantics, immutable commands, checksums and serialized packet contents. |
 | `test-e2e` | Chunk 11 | Runtime replay through CPU to independently checked output packets. |
 | `bench-replay` | Chunk 11 | Reproducible latency distributions, load sweeps, drops and queue occupancy. |
@@ -343,5 +349,6 @@ Keep targeted tests fast and run the affected complete executable regression at 
 - [x] Chunk 3: implement and verify synchronous bounded packet reads and the ordinary-load view.
 - [x] Chunk 4: serialize release and compare both full workloads. The synthetic G1 simulation gate passed.
 - [x] Chunk 5: add packet slots and descriptor ownership. The CPU passes with the real packet store and directly injected descriptors.
+- [x] Chunk 6: capture bounded receive frames into owned slots and hand them off for validation.
 
 This first sequence delivers a trustworthy CPU and packet interface before the receive parser, transmit path, or board-specific integration adds complexity. Do not start with a pipeline rewrite, a wider issue core, or NoC optimization; use the measured handler and implemented timing to choose later optimizations.
