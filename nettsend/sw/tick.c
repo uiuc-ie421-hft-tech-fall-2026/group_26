@@ -52,6 +52,10 @@ static uint32_t best_price(const PriceLevel *levels, int ask)
 
 static void update_side(PriceLevel *levels, uint32_t price, uint32_t quantity)
 {
+    if (quantity == 0) {
+        clear_side(levels, price);
+        return;
+    }
     for (int i = 0; i < LEVELS; i++) {
         if (levels[i].price == price || levels[i].quantity == 0) {
             levels[i].price = price;
@@ -134,6 +138,45 @@ static inline uint32_t read_cycles(void)
     uint32_t cycles;
     __asm__ volatile("rdcycle %0" : "=r"(cycles) :: "memory");
     return cycles;
+}
+
+static void run_sequence(void)
+{
+    uint32_t sum_c = 0;
+    uint32_t sum_i = 0;
+
+    mailbox.magic = MAILBOX_MAGIC;
+    mailbox.frame_count = FRAME_COUNT;
+
+    for (uint32_t i = 0; i < FRAME_COUNT; i++) {
+#ifdef SPOT_PKT_ISA
+        while (!pkt_valid()) {
+        }
+#else
+        pkt_set_frame(all_frame_bytes[i]);
+#endif
+        uint32_t c0 = read_cycles();
+        uint32_t i0 = read_instret();
+        parse_and_update();
+#ifdef SPOT_PKT_ISA
+        pkt_pop();
+#endif
+        uint32_t c1 = read_cycles();
+        uint32_t i1 = read_instret();
+        uint32_t dc = c1 - c0;
+        uint32_t di = i1 - i0;
+        mailbox.per_msg[i].cycles = dc;
+        mailbox.per_msg[i].instret = di;
+        sum_c += dc;
+        sum_i += di;
+    }
+
+    mailbox.best_bid = (uint32_t)best_bid(&book);
+    mailbox.best_ask = (uint32_t)best_ask(&book);
+    mailbox.total_cycles = sum_c;
+    mailbox.total_instret = sum_i;
+    total_cycles = sum_c;
+    cycles_per_message = FRAME_COUNT ? (sum_c / FRAME_COUNT) : 0;
 }
 
 int main(void)

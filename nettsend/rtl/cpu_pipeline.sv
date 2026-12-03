@@ -51,6 +51,8 @@ import nettsend_v1_pkg::*;
 );
 
     logic   [63:0]  order;
+    logic   [63:0]  cycle_ctr;
+    logic   [63:0]  instret_ctr;
 
     logic           commit;
     logic   [31:0]  pc;
@@ -290,6 +292,8 @@ import nettsend_v1_pkg::*;
         if (rst) begin
             pc            <= 32'haaaaa000;
             order         <= '0;
+            cycle_ctr     <= '0;
+            instret_ctr   <= '0;
             fetch_pending <= 1'b0;
             fetch_addr    <= 32'haaaaa000;
             drop_resp     <= 1'b0;
@@ -303,6 +307,10 @@ import nettsend_v1_pkg::*;
             ex_mem_reg    <= '0;
             mem_wb_reg    <= '0;
         end else begin
+            cycle_ctr <= cycle_ctr + 64'd1;
+            if (mem_wb_reg.valid)
+                instret_ctr <= instret_ctr + 64'd1;
+
             // ----------------------------------------------------------
             // MEM / WB
             // ----------------------------------------------------------
@@ -552,6 +560,11 @@ import nettsend_v1_pkg::*;
                 imm_id = i_imm;
                 alu_m2_sel_id = imm_out;
                 regfile_we_id = (funct3 != pkt_f3_pop);
+            end
+            op_b_system: begin
+                // csrrs rd, csr, x0 only; other SYSTEM encodings are nops
+                if (funct3 == 3'b010 && rs1_s == 5'd0)
+                    regfile_we_id = 1'b1;
             end
             default: ;
         endcase
@@ -835,11 +848,35 @@ import nettsend_v1_pkg::*;
             endcase
         end
 
+        // Read-only cycle / instret CSRs (csrrs rd, csr, x0)
+        if (id_ex_reg.inst[6:0] == op_b_system) begin
+            if (id_ex_reg.funct3 == 3'b010 && id_ex_reg.rs1_s == 5'd0) begin
+                unique case (id_ex_reg.inst[31:20])
+                    12'hC00: ex_mem_reg_next.alu_result = cycle_ctr[31:0];
+                    12'hC80: ex_mem_reg_next.alu_result = cycle_ctr[63:32];
+                    12'hC02: ex_mem_reg_next.alu_result = instret_ctr[31:0];
+                    12'hC82: ex_mem_reg_next.alu_result = instret_ctr[63:32];
+                    default: begin
+                        ex_mem_reg_next.alu_result = 32'd0;
+                        ex_mem_reg_next.regfile_we = 1'b0;
+                        ex_mem_reg_next.rd = 5'd0;
+                    end
+                endcase
+            end else begin
+                ex_mem_reg_next.alu_result = 32'd0;
+                ex_mem_reg_next.regfile_we = 1'b0;
+                ex_mem_reg_next.rd = 5'd0;
+            end
+        end
+
         if (id_ex_reg.mem_write || is_branch ||
             (id_ex_reg.inst[6:0] == op_b_pkt && id_ex_reg.funct3 == pkt_f3_pop)) begin
             ex_mem_reg_next.regfile_we = 1'b0;
             ex_mem_reg_next.rd = 5'd0;
-        end else begin
+        end else if (id_ex_reg.inst[6:0] != op_b_system ||
+                     (id_ex_reg.funct3 == 3'b010 && id_ex_reg.rs1_s == 5'd0 &&
+                      (id_ex_reg.inst[31:20] == 12'hC00 || id_ex_reg.inst[31:20] == 12'hC80 ||
+                       id_ex_reg.inst[31:20] == 12'hC02 || id_ex_reg.inst[31:20] == 12'hC82))) begin
             ex_mem_reg_next.regfile_we = id_ex_reg.regfile_we;
             ex_mem_reg_next.rd = id_ex_reg.rd;
         end

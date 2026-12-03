@@ -267,6 +267,9 @@ def assemble(text: str) -> bytes:
                     imm, rs1 = parse_mem(parts[2])
                     rd = reg(parts[1])
                 inst = enc_i(imm, rs1, f3, rd, 0x0B)
+        elif op in ("rdcycle", "rdcycleh", "rdinstret", "rdinstreth"):
+            csr = {"rdcycle": 0xC00, "rdcycleh": 0xC80, "rdinstret": 0xC02, "rdinstreth": 0xC82}[op]
+            inst = enc_i(csr, 0, 0b010, reg(parts[1]), 0x73)
         else:
             raise SystemExit(f"unsupported op {op} in: {line}")
 

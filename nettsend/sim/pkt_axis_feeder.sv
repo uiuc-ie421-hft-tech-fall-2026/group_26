@@ -1,6 +1,9 @@
-// One-frame AXI-Stream packet window. pkt_rdata[7:0] is the byte at pkt_addr.
+// N-frame AXI-Stream packet window FIFO.
+// pkt_rdata[7:0] is the byte at pkt_addr in the head frame.
+// DEPTH=1 preserves single-frame behaviour for tb_top.
 module pkt_axis_feeder #(
-    parameter int MAX_LEN = 256
+    parameter int MAX_LEN = 256,
+    parameter int DEPTH   = 1
 ) (
     input  logic        clk,
     input  logic        rst,
@@ -19,40 +22,70 @@ module pkt_axis_feeder #(
     input  logic [15:0] dbg_addr,
     output logic [7:0]  dbg_byte
 );
+    localparam int IDX_W = (DEPTH <= 1) ? 1 : $clog2(DEPTH);
 
-    logic [7:0]  mem [MAX_LEN];
-    logic [15:0] wr_ptr;
-    logic        frame_valid;
-    logic [15:0] frame_len;
+    logic [7:0]  mem [DEPTH][MAX_LEN];
+    logic [15:0] len_q [DEPTH];
+    logic        valid_q [DEPTH];
 
-    assign s_axis_tready = !frame_valid;
-    assign pkt_valid = frame_valid;
-    assign pkt_len = frame_len;
+    logic [IDX_W-1:0] rd_idx, wr_idx;
+    int               count;
+    logic [15:0]      wr_ptr;
+    logic             filling;
+
+    logic do_pop, do_push;
+
+    assign do_pop  = pkt_pop && valid_q[rd_idx];
+    assign do_push = s_axis_tvalid && s_axis_tready && s_axis_tlast;
+
+    // Accept beats while not full, or while mid-fill of the current write slot.
+    assign s_axis_tready = filling ? 1'b1 : (count < DEPTH);
+
+    assign pkt_valid = valid_q[rd_idx];
+    assign pkt_len   = len_q[rd_idx];
 
     always_ff @(posedge clk) begin
         if (rst) begin
-            wr_ptr <= '0;
-            frame_valid <= 1'b0;
-            frame_len <= '0;
-        end else if (pkt_pop && frame_valid) begin
-            frame_valid <= 1'b0;
-            wr_ptr <= '0;
-            frame_len <= '0;
-        end else if (s_axis_tvalid && s_axis_tready) begin
-            mem[wr_ptr] <= s_axis_tdata;
-            if (s_axis_tlast) begin
-                frame_valid <= 1'b1;
-                frame_len <= wr_ptr + 16'd1;
-                wr_ptr <= '0;
-            end else begin
-                wr_ptr <= wr_ptr + 16'd1;
+            rd_idx  <= '0;
+            wr_idx  <= '0;
+            count   <= 0;
+            wr_ptr  <= '0;
+            filling <= 1'b0;
+            for (int i = 0; i < DEPTH; i++) begin
+                valid_q[i] <= 1'b0;
+                len_q[i]   <= '0;
             end
+        end else begin
+            if (do_pop) begin
+                valid_q[rd_idx] <= 1'b0;
+                rd_idx <= (rd_idx == IDX_W'(DEPTH - 1)) ? '0 : (rd_idx + 1'b1);
+            end
+
+            if (s_axis_tvalid && s_axis_tready) begin
+                mem[wr_idx][wr_ptr] <= s_axis_tdata;
+                filling <= 1'b1;
+                if (s_axis_tlast) begin
+                    len_q[wr_idx]   <= wr_ptr + 16'd1;
+                    valid_q[wr_idx] <= 1'b1;
+                    filling <= 1'b0;
+                    wr_ptr  <= '0;
+                    wr_idx  <= (wr_idx == IDX_W'(DEPTH - 1)) ? '0 : (wr_idx + 1'b1);
+                end else begin
+                    wr_ptr <= wr_ptr + 16'd1;
+                end
+            end
+
+            unique case ({do_push, do_pop})
+                2'b10: count <= count + 1;
+                2'b01: count <= count - 1;
+                default: ;
+            endcase
         end
     end
 
     function automatic logic [7:0] byte_at(input logic [15:0] addr);
-        if (frame_valid && addr < frame_len && addr < MAX_LEN[15:0])
-            return mem[addr];
+        if (valid_q[rd_idx] && addr < len_q[rd_idx] && addr < MAX_LEN[15:0])
+            return mem[rd_idx][addr];
         return 8'h00;
     endfunction
 
@@ -63,7 +96,6 @@ module pkt_axis_feeder #(
             byte_at(pkt_addr + 16'd1),
             byte_at(pkt_addr)
         };
-        dbg_byte = (dbg_addr < MAX_LEN[15:0]) ? mem[dbg_addr] : 8'h00;
+        dbg_byte = (dbg_addr < MAX_LEN[15:0]) ? mem[rd_idx][dbg_addr] : 8'h00;
     end
-
 endmodule
