@@ -1,6 +1,7 @@
 // Legacy smoke test: drive cpu_pipeline + pkt feeder (no caches).
 module tb_top;
     localparam int FRAME_LEN = 52;
+    localparam int FEEDER_CAPACITY = 256;
     localparam logic [31:0] EXPECT_PRICE = 32'h00002710;
     localparam logic [31:0] RESET_PC = 32'haaaaa000;
 
@@ -9,6 +10,7 @@ module tb_top;
     logic axis_tvalid, axis_tlast, axis_tready;
     logic pkt_valid;
     logic [15:0] pkt_len, pkt_addr;
+    logic [15:0] probe_addr;
     logic pkt_pop;
     logic [31:0] pkt_rdata;
     logic [15:0] dbg_addr;
@@ -65,11 +67,11 @@ module tb_top;
     assign dmem_resp  = (|dmem_rmask_q) || (|dmem_wmask_q);
     assign dmem_rdata = 32'h0;
 
-    pkt_axis_feeder feeder (
+    pkt_axis_feeder #(.MAX_LEN(FEEDER_CAPACITY)) feeder (
         .clk(clk), .rst(rst_feeder),
         .s_axis_tdata(axis_tdata), .s_axis_tvalid(axis_tvalid),
         .s_axis_tlast(axis_tlast), .s_axis_tready(axis_tready),
-        .pkt_addr(pkt_addr), .pkt_rdata(pkt_rdata),
+        .pkt_addr(rst_cpu ? probe_addr : pkt_addr), .pkt_rdata(pkt_rdata),
         .pkt_valid(pkt_valid), .pkt_len(pkt_len), .pkt_pop(pkt_pop),
         .dbg_addr(dbg_addr), .dbg_byte(dbg_byte)
     );
@@ -94,9 +96,23 @@ module tb_top;
     initial begin
         rst_feeder = 1; rst_cpu = 1;
         axis_tdata = 0; axis_tvalid = 0; axis_tlast = 0; dbg_addr = 0;
+        probe_addr = 16'hffff;
         repeat (4) @(posedge clk);
+        if (axis_tready) $fatal(1, "feeder accepted data during reset");
+        @(negedge clk);
         rst_feeder = 0;
+
+        for (int i = 0; i <= FEEDER_CAPACITY; i++) begin
+            @(negedge clk);
+            axis_tvalid = 1; axis_tdata = 8'ha5;
+            axis_tlast = (i == FEEDER_CAPACITY);
+            @(posedge clk);
+            if (!axis_tready) $fatal(1, "feeder stalled while draining oversize packet");
+        end
+        @(negedge clk); axis_tvalid = 0; axis_tlast = 0;
         @(posedge clk);
+        if (pkt_valid) $fatal(1, "feeder published an oversize packet");
+
         for (int i = 0; i < FRAME_LEN; i++) begin
             @(negedge clk);
             axis_tvalid = 1; axis_tdata = expected[i];
@@ -108,6 +124,9 @@ module tb_top;
         @(posedge clk);
         if (!pkt_valid || pkt_len != FRAME_LEN[15:0])
             $fatal(1, "feeder did not capture frame");
+        if (pkt_rdata != 0) $fatal(1, "feeder read wrapped to the start of a frame");
+        $display("PASS feeder reset, oversize drain, recovery, and read bounds");
+        @(negedge clk);
         rst_cpu = 0;
         begin
             int got;

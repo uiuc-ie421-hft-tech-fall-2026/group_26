@@ -51,8 +51,6 @@ import nettsend_v1_pkg::*;
 );
 
     logic   [63:0]  order;
-    logic   [63:0]  cycle_ctr;
-    logic   [63:0]  instret_ctr;
 
     logic           commit;
     logic   [31:0]  pc;
@@ -125,7 +123,8 @@ import nettsend_v1_pkg::*;
     pkt_width_t packet_width;
     pkt_fault_t packet_fault;
     logic release_ex, release_wait, release_pending, release_occupied;
-    logic release_mismatch, release_accept;
+    logic release_mismatch, release_accept, release_offer_empty;
+    release_request_t held_release;
 
     assign release_ex = PACKET_V1 && id_ex_reg.valid &&
                         id_ex_reg.inst[6:0] == op_b_pkt && id_ex_reg.funct3 == pkt_f3_pop &&
@@ -133,7 +132,14 @@ import nettsend_v1_pkg::*;
     assign release_mismatch = release_pending &&
                               (pkt_context.context_generation != pkt_release.context_generation ||
                                pkt_context.valid != release_occupied);
-    assign pkt_release_valid = !rst && !halted && !fault_pending && release_pending && !release_mismatch;
+    // Expose an empty POP in its first eligible cycle so a producer can
+    // order concurrent publication after the no-op rather than stale its token.
+    assign release_offer_empty = release_ex && !release_pending && !serial_wait &&
+                                 !mem_fault_now && !pkt_context.valid;
+    assign pkt_release = release_pending ? held_release :
+                         '{context_generation: pkt_context.context_generation};
+    assign pkt_release_valid = !rst && !halted && !fault_pending &&
+                               (release_pending || release_offer_empty) && !release_mismatch;
     assign release_accept = pkt_release_valid && pkt_release_ready;
     assign release_wait = release_ex && !release_accept && !release_mismatch;
 
@@ -143,14 +149,14 @@ import nettsend_v1_pkg::*;
         if (rst) begin
             release_pending <= 0;
             release_occupied <= 0;
-            pkt_release <= '0;
+            held_release <= '0;
         end else if (release_pending) begin
             if (release_accept || release_mismatch)
                 release_pending <= 0;
         end else if (release_ex && !serial_wait && !halted && !fault_pending && !mem_fault_now) begin
-            release_pending <= 1;
+            release_pending <= !release_accept;
             release_occupied <= pkt_context.valid;
-            pkt_release.context_generation <= pkt_context.context_generation;
+            held_release.context_generation <= pkt_context.context_generation;
         end
     end
 
@@ -194,7 +200,7 @@ import nettsend_v1_pkg::*;
     if (PACKET_V1) begin : gen_packet_v1
         pkt_exec controller (
             .clk(clk), .rst(rst), .start(packet_start), .consume(packet_consume),
-            .release_complete(release_accept && release_occupied),
+            .release_complete(release_accept && pkt_context.valid),
             .base_offset(view_read ? ex_mem_reg.mem_eff_addr - PACKET_VIEW_BASE : forwarded_rs1),
             .displacement(view_read ? 32'd0 : id_ex_reg.imm), .width(packet_width),
             .pkt_context(pkt_context),
@@ -292,8 +298,6 @@ import nettsend_v1_pkg::*;
         if (rst) begin
             pc            <= 32'haaaaa000;
             order         <= '0;
-            cycle_ctr     <= '0;
-            instret_ctr   <= '0;
             fetch_pending <= 1'b0;
             fetch_addr    <= 32'haaaaa000;
             drop_resp     <= 1'b0;
@@ -307,10 +311,6 @@ import nettsend_v1_pkg::*;
             ex_mem_reg    <= '0;
             mem_wb_reg    <= '0;
         end else begin
-            cycle_ctr <= cycle_ctr + 64'd1;
-            if (mem_wb_reg.valid)
-                instret_ctr <= instret_ctr + 64'd1;
-
             // ----------------------------------------------------------
             // MEM / WB
             // ----------------------------------------------------------
@@ -560,11 +560,6 @@ import nettsend_v1_pkg::*;
                 imm_id = i_imm;
                 alu_m2_sel_id = imm_out;
                 regfile_we_id = (funct3 != pkt_f3_pop);
-            end
-            op_b_system: begin
-                // csrrs rd, csr, x0 only; other SYSTEM encodings are nops
-                if (funct3 == 3'b010 && rs1_s == 5'd0)
-                    regfile_we_id = 1'b1;
             end
             default: ;
         endcase
@@ -848,35 +843,11 @@ import nettsend_v1_pkg::*;
             endcase
         end
 
-        // Read-only cycle / instret CSRs (csrrs rd, csr, x0)
-        if (id_ex_reg.inst[6:0] == op_b_system) begin
-            if (id_ex_reg.funct3 == 3'b010 && id_ex_reg.rs1_s == 5'd0) begin
-                unique case (id_ex_reg.inst[31:20])
-                    12'hC00: ex_mem_reg_next.alu_result = cycle_ctr[31:0];
-                    12'hC80: ex_mem_reg_next.alu_result = cycle_ctr[63:32];
-                    12'hC02: ex_mem_reg_next.alu_result = instret_ctr[31:0];
-                    12'hC82: ex_mem_reg_next.alu_result = instret_ctr[63:32];
-                    default: begin
-                        ex_mem_reg_next.alu_result = 32'd0;
-                        ex_mem_reg_next.regfile_we = 1'b0;
-                        ex_mem_reg_next.rd = 5'd0;
-                    end
-                endcase
-            end else begin
-                ex_mem_reg_next.alu_result = 32'd0;
-                ex_mem_reg_next.regfile_we = 1'b0;
-                ex_mem_reg_next.rd = 5'd0;
-            end
-        end
-
         if (id_ex_reg.mem_write || is_branch ||
             (id_ex_reg.inst[6:0] == op_b_pkt && id_ex_reg.funct3 == pkt_f3_pop)) begin
             ex_mem_reg_next.regfile_we = 1'b0;
             ex_mem_reg_next.rd = 5'd0;
-        end else if (id_ex_reg.inst[6:0] != op_b_system ||
-                     (id_ex_reg.funct3 == 3'b010 && id_ex_reg.rs1_s == 5'd0 &&
-                      (id_ex_reg.inst[31:20] == 12'hC00 || id_ex_reg.inst[31:20] == 12'hC80 ||
-                       id_ex_reg.inst[31:20] == 12'hC02 || id_ex_reg.inst[31:20] == 12'hC82))) begin
+        end else begin
             ex_mem_reg_next.regfile_we = id_ex_reg.regfile_we;
             ex_mem_reg_next.rd = id_ex_reg.rd;
         end

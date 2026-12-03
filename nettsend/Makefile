@@ -71,6 +71,8 @@ PIPE_SRCS := \
 
 CORE_PKGS := rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv
 TCM_SRCS := rtl/memory/tcm_bank.sv rtl/cpu_tcm.sv
+OWNERSHIP_SRCS := rtl/network/packet_store.sv rtl/network/slot_allocator.sv \
+                  rtl/network/descriptor_queue.sv rtl/network/packet_ownership.sv
 
 MEM_SRCS := \
 	rtl/memory/icache_adapter.sv \
@@ -88,14 +90,9 @@ ASM_SRC := $(wildcard tests/asm/*.s)
 ASM_HEX := $(ASM_SRC:.s=.hex)
 MMIO_HEX := $(patsubst %.s,%.hex,$(wildcard tests/mmio/*.s))
 
-<<<<<<< HEAD
 .PHONY: all tools fixtures check host riscv asm sim check-verilator check-cache \
 	contract contract-check test-contract test-build test-memory-models test-core-contract lint-core \
-	test-pipeline test-icache test-dcache test-integration lint-tcm lint-pkt-v1 test-elf test-pkt-v1 test clean
-=======
-.PHONY: all tools fixtures check host riscv asm sim \
-	test-pipeline test-icache test-dcache test-integration bench test clean
->>>>>>> origin/main
+	test-pipeline test-icache test-dcache test-integration lint-tcm lint-pkt-v1 test-elf test-pkt-v1 lint-ownership test-ownership bench test clean
 
 all: tools fixtures host riscv asm sim
 
@@ -210,10 +207,6 @@ sw/tick_pkt.elf: sw/tick.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h sw/net
 	$(CC) $(RV_CFLAGS) -DSPOT_PKT_ISA $(RV_LDFLAGS) sw/start.S sw/tick.c -o $@
 sw/tick.bin: sw/tick.elf
 	$(OBJCOPY) -O binary $< $@
-sw/tick.hex: sw/tick.elf tools/elf2hex.py
-	$(PYTHON) tools/elf2hex.py $< -o $@
-sw/tick_pkt.hex: sw/tick_pkt.elf tools/elf2hex.py
-	$(PYTHON) tools/elf2hex.py $< -o $@
 
 asm: $(ASM_HEX)
 tests/mmio/%.hex: tests/mmio/%.s tools/asm2hex.py
@@ -299,55 +292,56 @@ test-integration: asm $(MMIO_HEX) check-verilator check-cache
 	sim/obj_integration/Vtb_cache_integration +PROG=tests/mmio/fetch.hex +EXPECT_MMIO=40000000 +EXPECT_PREFIX=2
 	@echo "PASS test-integration"
 
-<<<<<<< HEAD
-test: test-build test-contract test-memory-models test-core-contract test-elf test-pkt-v1 sim test-pipeline test-icache test-dcache test-integration
+lint-ownership: contract-check check-verilator
+	$(VERILATOR) --lint-only --assert -Wall -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM \
+		--top-module packet_ownership rtl/pkg/nettsend_v1_pkg.sv $(OWNERSHIP_SRCS)
+
+test-ownership: lint-ownership $(V1_ELFS)
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_packet_ownership -Mdir sim/obj_ownership \
+		rtl/pkg/nettsend_v1_pkg.sv $(OWNERSHIP_SRCS) sim/tb_packet_ownership.sv
+	@set -eu; for seed in 2 5 9 16; do sim/obj_ownership/Vtb_packet_ownership +SEED=$$seed; done
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_packet_ownership -GSLOT_COUNT=3 -GDESC_DEPTH=5 \
+		-Mdir sim/obj_ownership_odd rtl/pkg/nettsend_v1_pkg.sv $(OWNERSHIP_SRCS) sim/tb_packet_ownership.sv
+	@set -eu; for seed in 2 5 9 16; do sim/obj_ownership_odd/Vtb_packet_ownership +SEED=$$seed; done
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_packet_ownership -GNEAR_WRAP=1\'b1 \
+		-Mdir sim/obj_ownership_wrap rtl/pkg/nettsend_v1_pkg.sv $(OWNERSHIP_SRCS) sim/tb_packet_ownership.sv
+	sim/obj_ownership_wrap/Vtb_packet_ownership
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_owned_workload -Mdir sim/obj_owned \
+		$(CORE_PKGS) $(PIPE_SRCS) $(TCM_SRCS) $(OWNERSHIP_SRCS) sim/core_checker.sv sim/tb_owned_workload.sv
+	$(PYTHON) tools/test_pkt_workload.py --owned --nm "$(NM)"
+
+# Legacy full-frame AXI/cache benchmark from main.
+BENCH_DIR := sim/obj_bench
+BENCH_DEPS := sw/tick_bench.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h sw/nettsend_v1.h
+BENCH_SEEDS ?= $(INTEGRATION_SEEDS)
+
+$(BENCH_DIR)/host: $(BENCH_DEPS)
+	@mkdir -p $(BENCH_DIR)
+	$(HOST_CC) $(HOST_CFLAGS) sw/tick_bench.c -o $@
+
+$(BENCH_DIR)/load.elf: $(BENCH_DEPS)
+	@mkdir -p $(BENCH_DIR)
+	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) sw/start.S sw/tick_bench.c -o $@
+
+$(BENCH_DIR)/custom.elf: $(BENCH_DEPS)
+	@mkdir -p $(BENCH_DIR)
+	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) -DSPOT_PKT_ISA sw/start.S sw/tick_bench.c -o $@
+
+$(BENCH_DIR)/%.hex: $(BENCH_DIR)/%.elf tools/elf2hex.py
+	$(PYTHON) tools/elf2hex.py $< -o $@
+
+bench: $(BENCH_DIR)/host $(BENCH_DIR)/load.hex $(BENCH_DIR)/custom.hex check-verilator check-cache
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_bench \
+		-Mdir $(BENCH_DIR) $(PKG_SRCS) $(HELPER_SRCS) $(SRAM_SRCS) $(CACHE_SRCS) \
+		$(PIPE_SRCS) $(MEM_SRCS) sim/dram_model.sv sim/core_checker.sv sim/pkt_axis_feeder.sv sim/tb_bench.sv
+	$(PYTHON) tools/run_bench.py --nm "$(NM)" --seeds $(BENCH_SEEDS)
+
+test: test-build test-contract test-memory-models test-core-contract test-elf test-pkt-v1 test-ownership sim test-pipeline test-icache test-dcache test-integration bench
 	@echo "PASS all NettSend tests"
 
 clean:
 	rm -f sw/tick_host sw/tick.elf sw/tick.bin sw/tick_pkt.elf
 	rm -f tests/asm/*.hex tests/mmio/*.hex
 	rm -rf sim/obj sim/obj_pipeline sim/obj_icache sim/obj_dcache sim/obj_integration \
-		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover sim/obj_tcm_bank sim/obj_elf sim/obj_pkt_v1
-=======
-# ---- Three-layer latency bench ----
-bench: fixtures riscv sw/tick.hex sw/tick_pkt.hex host
-	@if ! command -v $(VERILATOR) >/dev/null 2>&1; then echo "verilator missing"; exit 1; fi
-	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_bench \
-		-Mdir sim/obj_bench \
-		-Irtl -Irtl/pkg -Irtl/memory \
-		$(PKG_SRCS) $(HELPER_SRCS) $(SRAM_SRCS) $(CACHE_SRCS) \
-		$(PIPE_SRCS) $(MEM_SRCS) \
-		sim/dram_model.sv sim/pkt_axis_feeder.sv sim/tb_bench.sv
-	@mkdir -p sim/obj_bench
-	@./sw/tick_host > sim/obj_bench/host.txt
-	@for seed in 1 2 3 5 7 11 13 17 19 23; do \
-	  echo "== bench tick.elf (loads) seed=$$seed =="; \
-	  sim/obj_bench/Vtb_bench +PROG=sw/tick.hex +SEED=$$seed +USE_PKT=0 \
-	    +STATS=sim/obj_bench/stats_l2_$$seed.csv +TRACE=sim/obj_bench/dut_l2.csv \
-	    +TIMEOUT=500000 || exit 1; \
-	  echo "== bench tick_pkt.elf seed=$$seed =="; \
-	  sim/obj_bench/Vtb_bench +PROG=sw/tick_pkt.hex +SEED=$$seed +USE_PKT=1 \
-	    +FRAMES=tests/fixtures/frames.bin \
-	    +STATS=sim/obj_bench/stats_l3_$$seed.csv +TRACE=sim/obj_bench/dut_l3.csv \
-	    +TIMEOUT=500000 || exit 1; \
-	done
-	$(PYTHON) tools/rv32i_iss.py --mem sw/tick.hex --base 0xaaaaa000 --max-inst 50000 \
-	  --trace sim/obj_bench/iss_l2.csv --compare sim/obj_bench/dut_l2.csv
-	$(PYTHON) tools/rv32i_iss.py --mem sw/tick_pkt.hex --base 0xaaaaa000 \
-	  --frames tests/fixtures/frames.bin --max-inst 50000 \
-	  --trace sim/obj_bench/iss_l3.csv --compare sim/obj_bench/dut_l3.csv
-	$(PYTHON) tools/latency_report.py \
-	  --host sim/obj_bench/host.txt \
-	  --l2 'sim/obj_bench/stats_l2_*.csv' \
-	  --l3 'sim/obj_bench/stats_l3_*.csv' \
-	  --out docs/latency_results.md
-	@echo "PASS bench"
-
-test: sim test-pipeline test-icache test-dcache test-integration bench
-	@echo "PASS all NettSend tests"
-
-clean:
-	rm -f sw/tick_host sw/tick.elf sw/tick.bin sw/tick_pkt.elf sw/tick.hex sw/tick_pkt.hex
-	rm -f tests/asm/*.hex
-	rm -rf sim/obj sim/obj_pipeline sim/obj_icache sim/obj_dcache sim/obj_integration sim/obj_bench
->>>>>>> origin/main
+		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover sim/obj_tcm_bank sim/obj_elf sim/obj_pkt_v1 sim/obj_bench \
+		sim/obj_ownership sim/obj_ownership_odd sim/obj_ownership_wrap sim/obj_owned

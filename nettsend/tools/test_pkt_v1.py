@@ -154,10 +154,10 @@ def write_replay(directory, frames, start_offset):
     return packet, lengths
 
 
-def run_sim(directory, image, frames, seed, *, start_offset=11, mode="normal", extra=()):
+def run_sim(directory, image, frames, seed, *, start_offset=11, mode="normal", extra=(), simulator=None):
     packet, lengths = write_replay(directory, frames, start_offset)
     command = [
-        str(OUT / "Vtb_pkt_v1"), f"+IMAGE={image}", f"+PACKET={packet}", f"+TRACE={directory / 'dut.csv'}",
+        str(simulator or OUT / "Vtb_pkt_v1"), f"+IMAGE={image}", f"+PACKET={packet}", f"+TRACE={directory / 'dut.csv'}",
         f"+REQUESTS={directory / 'req.txt'}", f"+RELEASES={directory / 'release.txt'}",
         f"+STATE={directory / 'state.txt'}", f"+LEN={len(frames[0]) if frames else 0}", f"+SEED={seed}",
         f"+MODE={mode}", f"+START_OFFSET={start_offset}", f"+CSR_EVENTS={directory / 'csr.csv'}",

@@ -6,10 +6,12 @@ import csv
 import struct
 import subprocess
 
-from elf2hex import DTCM_BASE, DTCM_BYTES, RESET_PC, ROOT, read_elf, tcm_images, write_hex
+from asm2hex import assemble
+
+from elf2hex import DTCM_BASE, DTCM_BYTES, ITCM_BYTES, RESET_PC, ROOT, read_elf, tcm_images, write_hex
 from rv32i_iss import ISS, Mem, PacketWindow, validate_encoding
 from test_elf import ram_bytes
-from test_pkt_v1 import OUT, SEEDS, check_trace_and_events, run_sim
+from test_pkt_v1 import GENERATION_BASE, OUT, SEEDS, check_trace_and_events, run_sim
 
 RESULT_PATH = OUT / "comparison.csv"
 
@@ -90,13 +92,13 @@ def read_samples(path):
     return samples
 
 
-def verify_elf(directory, elf, frames, seed):
+def verify_elf(directory, elf, frames, seed, *, simulator=None):
     directory.mkdir(parents=True, exist_ok=True)
     (itcm, dtcm), symbols = elf
     image, data, dump = (directory / file for file in ("itcm.hex", "dtcm.hex", "final.hex"))
     write_hex(image, itcm, 0)
     write_hex(data, dtcm, 0)
-    run_sim(directory, image, frames, seed,
+    run_sim(directory, image, frames, seed, simulator=simulator,
             extra=(f"+DTCM={data}", f"+DUMP={dump}", f"+EXIT_PC={symbols['_exit']:08x}", "+EXIT_STATUS=0"))
 
     memory = Mem()
@@ -155,19 +157,41 @@ def verify_elf(directory, elf, frames, seed):
     return output, (cycles, instructions, reads, releases)
 
 
+def check_empty_release_race(root, simulator):
+    directory = root / "empty_release_race"
+    directory.mkdir(parents=True, exist_ok=True)
+    image = directory / "itcm.hex"
+    program = assemble("pkt.pop\npkt.valid a0\npkt.lbu a1, 0(x0)\npkt.pop\nj .\n")
+    write_hex(image, program.ljust(ITCM_BYTES, b"\0"), 0)
+    run_sim(directory, image, [b"A"], 0, simulator=simulator,
+            extra=("+RACE", f"+EXIT_PC={RESET_PC + 16:08x}", "+EXIT_STATUS=1"))
+    releases = (directory / "release.txt").read_text().splitlines()
+    if releases != [f"{GENERATION_BASE - 1:016x} 0 0", f"{GENERATION_BASE:016x} 1 3"]:
+        raise AssertionError("empty POP released the frame being published")
+    if (directory / "req.txt").read_text().splitlines() != ["0 1"]:
+        raise AssertionError("published frame was not readable after empty POP")
+    print("PASS owned CPU concurrent empty POP and first publication")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--nm", default="llvm-nm")
+    parser.add_argument("--owned", action="store_true", help="use the physical ownership hierarchy")
     args = parser.parse_args()
+    root = ROOT / "sim/obj_owned" if args.owned else OUT
+    simulator = root / "Vtb_owned_workload" if args.owned else None
+    result_path = root / "comparison.csv" if args.owned else RESULT_PATH
     elfs = {mode: load_elf(mode, args.nm) for mode in ("load", "custom")}
     count = 0
-    with RESULT_PATH.open("w") as stream:
+    with result_path.open("w") as stream:
         writer = csv.writer(stream)
         writer.writerow(("batch", "seed", "mode", "cycles", "instructions", "reads", "releases"))
         for name, frames in batches():
-            for seed in (0, *SEEDS):
+            if args.owned and any(not message for message in frames):
+                continue  # The ownership interface admits nonempty descriptors.
+            for seed in ((0,) if args.owned else (0, *SEEDS)):
                 results = {
-                    mode: verify_elf(OUT / "workload" / name / str(seed) / mode, elf, frames, seed)
+                    mode: verify_elf(root / "workload" / name / str(seed) / mode, elf, frames, seed, simulator=simulator)
                     for mode, elf in elfs.items()
                 }
                 ordinary, custom = (results[mode] for mode in ("load", "custom"))
@@ -178,7 +202,9 @@ def main():
                     count += 1
                 print(f"PASS {name} seed={seed}: load {ordinary[1][0]} cycles/{ordinary[1][1]} instructions, "
                       f"custom {custom[1][0]} cycles/{custom[1][1]} instructions")
-    print(f"PASS packet workload: {count} complete ELF runs; comparison saved to {RESULT_PATH.relative_to(ROOT)}")
+    if args.owned:
+        check_empty_release_race(root, simulator)
+    print(f"PASS packet workload: {count} complete ELF runs; comparison saved to {result_path.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

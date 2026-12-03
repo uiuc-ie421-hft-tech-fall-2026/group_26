@@ -197,6 +197,12 @@ Touch/add: `rtl/network/packet_store.sv`, `slot_allocator.sv`, `descriptor_queue
 
 **Done when:** injected multi-message/multi-frame sequences survive wraparound, queue full, simultaneous events, delayed reads, release, and reset without byte corruption or early slot reuse.
 
+- [x] Implement synchronous, banked storage with bounded unaligned CPU reads and concurrent receive writes to a different slot.
+- [x] Allocate slots with generation tokens. Track initialized bytes and recycle each slot after the last reference, an explicit discard, or a zero-message commit.
+- [x] Reserve, stage, and atomically publish complete descriptor groups. Verify capacity handling, abort, wraparound, and simultaneous release and commit.
+- [x] Connect the version 1 CPU to the owner. Verify stable read responses, stale-token rejection, reset, generation exhaustion, and the empty POP race with the first publication.
+- [x] Pass the ownership scoreboard across eight configuration and seed combinations and compare six complete ELF runs against the ISS and strategy oracle. See the [chunk 5 verification record](chunk5_verification.md).
+
 ## Chunk 6 - Normalize the receive stream and capture complete frames
 
 Depends on: chunk 5.
@@ -314,14 +320,14 @@ Steps:
 
 ## Suggested regression targets to introduce
 
-Existing commands are listed in the cache report. These additional names are proposals:
+Existing cache commands are listed in the cache report. The table tracks additional targets as they are implemented.
 
 | Target | Introduce with | What it proves |
 | --- | --- | --- |
 | `test-core-contract` | Implemented in chunk 1 | Retirement, counters, visible faults, stall/redirect behavior, LLVM/reference checks. |
 | `test-elf` | Implemented in chunk 2 | Complete ordinary-load executable with synchronous memory and runtime bytes. |
 | `test-pkt-v1` | Implemented in chunks 3–4 | Bounded reads, context faults, serialized release, and complete ordinary/custom ELF comparisons. |
-| `test-ownership` | Chunk 5 | Queue/slot generations, references, atomic publication and reuse. |
+| `test-ownership` | Implemented in chunk 5 | Queue and slot generations, references, atomic publication, reuse, and CPU integration. |
 | `test-rx` | Chunks 6-8 | Stream capture, validation, sequence accounting and complete receive path. |
 | `test-tx` | Chunks 9-10 | SEND semantics, immutable commands, checksums and serialized packet contents. |
 | `test-e2e` | Chunk 11 | Runtime replay through CPU to independently checked output packets. |
@@ -336,5 +342,6 @@ Keep targeted tests fast and run the affected complete executable regression at 
 - [x] Chunk 2: run the full ordinary-load ELF on synchronous TCM. See the completion checklist and verification report above.
 - [x] Chunk 3: implement and verify synchronous bounded packet reads and the ordinary-load view.
 - [x] Chunk 4: serialize release and compare both full workloads. The synthetic G1 simulation gate passed.
+- [x] Chunk 5: add packet slots and descriptor ownership. The CPU passes with the real packet store and directly injected descriptors.
 
 This first sequence delivers a trustworthy CPU and packet interface before the receive parser, transmit path, or board-specific integration adds complexity. Do not start with a pipeline rewrite, a wider issue core, or NoC optimization; use the measured handler and implemented timing to choose later optimizations.

@@ -138,21 +138,19 @@ def validate_encoding(inst: int) -> int:
 
 class ISS:
     def __init__(self, mem: Mem, pkt: PacketWindow | None = None, *, csr_events=None,
-                 initial_instret: int = 0, imem_faults=(), dmem_faults=(), packet_v1=False) -> None:
+                 initial_instret: int = 0, imem_faults=(), dmem_faults=(), packet_v1=False, packet_availability=None) -> None:
         self.mem = mem
         self.pkt = pkt or PacketWindow([])
         self.x = [0] * 32
-        self.taint = [False] * 32  # cycle-derived values
         self.pc = RESET_PC
         self.order = 0
-        self.cycle = 0
-        self.instret = 0
         self.halted = False
         self.csr_events = csr_events or {}
         self.initial_instret = initial_instret
         self.imem_faults, self.dmem_faults = set(imem_faults), set(dmem_faults)
 
         self.packet_v1 = packet_v1
+        self.packet_availability = packet_availability
         self.packet_read_fault = 0
         self.packet_requests = []
         self.packet_releases = []
@@ -172,16 +170,13 @@ class ISS:
         self.packet_read_fault = self.packet_read_fault or reason
         return bytes(width)
 
-    def set_x(self, rd: int, val: int, tainted: bool = False) -> None:
+    def set_x(self, rd: int, val: int) -> None:
         if rd != 0:
             self.x[rd] = u32(val)
-            self.taint[rd] = tainted
 
     def step(self) -> dict:
         if self.halted:
             raise RuntimeError("ISS halted")
-        # Approximate free-running cycle: advance a few ticks per instruction
-        self.cycle += 4
         pc = self.pc
         inst = self.mem.read32(pc)
         if pc in self.imem_faults:
@@ -195,7 +190,6 @@ class ISS:
         rs1 = (inst >> 15) & 0x1F
         rs2 = (inst >> 20) & 0x1F
         funct7 = (inst >> 25) & 0x7F
-        csr = (inst >> 20) & 0xFFF
 
         i_imm = sext((inst >> 20) & 0xFFF, 12)
         s_imm = sext(((inst >> 25) << 5) | ((inst >> 7) & 0x1F), 12)
@@ -224,7 +218,6 @@ class ISS:
         mem_wdata = 0
         mem_rdata = 0
         pkt_pop = 0
-        tainted = False
 
         # Test-harness terminator; EBREAK faults in validate_encoding above.
         if inst == 0x0000006F:
@@ -401,7 +394,11 @@ class ISS:
                 )
                 reg_we = True
             elif funct3 == 3:  # VALID
-                rd_wdata = 1 if self.pkt.valid else 0
+                rd_wdata = int(self.pkt.valid)
+                if self.packet_availability is not None:
+                    rd_wdata = self.packet_availability[self.order]
+                    if rd_wdata not in (0, 1) or (rd_wdata and not self.pkt.valid):
+                        raise RuntimeError("invalid feeder availability sample")
                 reg_we = True
             elif funct3 == 4:  # LEN
                 rd_wdata = self.pkt.length
@@ -413,26 +410,6 @@ class ISS:
                         self.packet_read_fault = 0
                 self.pkt.pop()
                 pkt_pop = 1
-                reg_we = False
-        elif opcode == 0x73:  # SYSTEM
-            if funct3 == 0b010 and rs1 == 0:
-                if csr == 0xC00:
-                    rd_wdata = u32(self.cycle)
-                    tainted = True
-                    reg_we = True
-                elif csr == 0xC80:
-                    rd_wdata = u32(self.cycle >> 32)
-                    tainted = True
-                    reg_we = True
-                elif csr == 0xC02:
-                    rd_wdata = u32(self.instret)
-                    reg_we = True
-                elif csr == 0xC82:
-                    rd_wdata = u32(self.instret >> 32)
-                    reg_we = True
-                else:
-                    reg_we = False
-            else:
                 reg_we = False
         else:
             raise RuntimeError(f"unsupported opcode {opcode:#x} at {pc:#x}")
@@ -446,7 +423,6 @@ class ISS:
             reg_we = False
             rd = 0
             rd_wdata = 0
-            reg_we = False
 
         rec = {
             "order": self.order,
@@ -460,44 +436,22 @@ class ISS:
             "mem_wdata": mem_wdata,
             "mem_rdata": mem_rdata,
             "pkt_pop": pkt_pop,
-            "taint": 1 if tainted else 0,
         }
         self.order += 1
-        self.instret += 1
         self.pc = next_pc
         return rec
 
 
 def write_trace(path: Path, rows: list[dict]) -> None:
-    hdr = "order,pc,inst,rd,rd_wdata,mem_addr,mem_rmask,mem_wmask,mem_wdata,mem_rdata,pkt_pop,taint"
+    hdr = "order,pc,inst,rd,rd_wdata,mem_addr,mem_rmask,mem_wmask,mem_wdata,mem_rdata,pkt_pop"
     lines = [hdr]
     for r in rows:
         lines.append(
             f"{r['order']},{r['pc']:08x},{r['inst']:08x},{r['rd']},"
             f"{r['rd_wdata']:08x},{r['mem_addr']:08x},{r['mem_rmask']:x},"
-            f"{r['mem_wmask']:x},{r['mem_wdata']:08x},{r['mem_rdata']:08x},"
-            f"{r['pkt_pop']},{r.get('taint', 0)}"
+            f"{r['mem_wmask']:x},{r['mem_wdata']:08x},{r['mem_rdata']:08x},{r['pkt_pop']}"
         )
     path.write_text("\n".join(lines) + "\n")
-
-
-def _parse_row(line: str) -> list[str]:
-    return line.split(",")
-
-
-def _csr_rdata_fuzzy(inst_hex: str) -> bool:
-    """Cycle and instret absolute values differ between ISS and pipelined DUT."""
-    try:
-        inst = int(inst_hex, 16)
-    except ValueError:
-        return False
-    if (inst & 0x7F) != 0x73:
-        return False
-    if ((inst >> 12) & 0x7) != 0b010:
-        return False
-    if ((inst >> 15) & 0x1F) != 0:
-        return False
-    return ((inst >> 20) & 0xFFF) in (0xC00, 0xC80, 0xC02, 0xC82)
 
 
 def compare_traces(ref: Path, dut: Path) -> int:
@@ -506,27 +460,7 @@ def compare_traces(ref: Path, dut: Path) -> int:
     n = min(len(rlines), len(dlines))
     errs = 0
     for i in range(n):
-        rp = _parse_row(rlines[i])
-        dp = _parse_row(dlines[i])
-        # Columns: order,pc,inst,rd,rd_wdata,mem_addr,mem_rmask,mem_wmask,mem_wdata,mem_rdata,pkt_pop[,taint]
-        rtaint = int(rp[11]) if len(rp) > 11 else 0
-        dtaint = int(dp[11]) if len(dp) > 11 else 0
-        fuzzy = (
-            rtaint
-            or dtaint
-            or _csr_rdata_fuzzy(rp[2])
-            or _csr_rdata_fuzzy(dp[2])
-        )
-        # Always compare order, pc, inst, rd, mem_addr, masks, mem_rdata, pkt_pop
-        keys = [0, 1, 2, 3, 5, 6, 7, 9, 10]
-        if not fuzzy:
-            keys.extend([4, 8])  # rd_wdata, mem_wdata
-        mismatch = False
-        for k in keys:
-            if k >= len(rp) or k >= len(dp) or rp[k] != dp[k]:
-                mismatch = True
-                break
-        if mismatch:
+        if rlines[i] != dlines[i]:
             print(f"MISMATCH line {i+1}")
             print(f"  ref: {rlines[i]}")
             print(f"  dut: {dlines[i]}")
@@ -542,17 +476,18 @@ def compare_traces(ref: Path, dut: Path) -> int:
 
 
 def load_frames_bin(path: Path) -> list[bytes]:
-    """Parse frames.bin: repeated (u16 LE length, length bytes)."""
     data = path.read_bytes()
-    frames: list[bytes] = []
-    i = 0
-    while i + 2 <= len(data):
-        ln = data[i] | (data[i + 1] << 8)
-        i += 2
-        if i + ln > len(data):
-            raise ValueError(f"truncated frame in {path}")
-        frames.append(data[i : i + ln])
-        i += ln
+    frames = []
+    cursor = 0
+    while cursor < len(data):
+        if cursor + 2 > len(data):
+            raise ValueError(f"truncated frame length in {path}")
+        length = int.from_bytes(data[cursor:cursor + 2], "little")
+        cursor += 2
+        if length == 0 or cursor + length > len(data):
+            raise ValueError(f"invalid frame length in {path}")
+        frames.append(data[cursor:cursor + length])
+        cursor += length
     return frames
 
 
@@ -561,15 +496,12 @@ def main() -> int:
     ap.add_argument("--mem", required=True, help="memory hex (byte-per-line or word)")
     ap.add_argument("--base", default=hex(RESET_PC))
     ap.add_argument("--pkt", action="append", default=[], help="packet frame bin (repeatable)")
-    ap.add_argument(
-        "--frames",
-        type=Path,
-        help="multi-frame fixture (u16 LE length + bytes per frame)",
-    )
+    ap.add_argument("--frames", type=Path, help="length-prefixed little-endian frame file")
     ap.add_argument("--max-inst", type=int, default=100000)
     ap.add_argument("--trace", type=Path, help="write CSV trace")
     ap.add_argument("--compare", type=Path, help="compare against DUT CSV")
     ap.add_argument("--csr-events", type=Path, help="independently edge-counted CSR sample timestamps")
+    ap.add_argument("--pkt-availability", type=Path, help="stream-side packet availability at PKT.VALID samples")
     args = ap.parse_args()
     csr_events = {}
     if args.csr_events:
@@ -581,8 +513,19 @@ def main() -> int:
 
     mem = Mem()
     mem.load_hex32(Path(args.mem), int(args.base, 0))
-    frames = [Path(p).read_bytes() for p in args.pkt]
-    iss = ISS(mem, PacketWindow(frames), csr_events=csr_events)
+    if args.frames and args.pkt:
+        ap.error("choose --frames or --pkt")
+    frames = load_frames_bin(args.frames) if args.frames else [Path(p).read_bytes() for p in args.pkt]
+    availability = None
+    if args.pkt_availability:
+        availability = {}
+        with args.pkt_availability.open() as stream:
+            for row in csv.DictReader(stream):
+                order = int(row["order"])
+                if order in availability:
+                    raise RuntimeError("duplicate feeder availability sample")
+                availability[order] = int(row["valid"])
+    iss = ISS(mem, PacketWindow(frames), csr_events=csr_events, packet_availability=availability)
     rows = []
     for _ in range(args.max_inst):
         if iss.halted:
