@@ -451,11 +451,29 @@ def compare_traces(ref: Path, dut: Path) -> int:
     return errs
 
 
+def load_frames_bin(path: Path) -> list[bytes]:
+    """Parse a sequence of little-endian 16-bit lengths and frame bytes."""
+    data = path.read_bytes()
+    frames = []
+    offset = 0
+    while offset < len(data):
+        if offset + 2 > len(data):
+            raise ValueError(f"truncated frame length in {path}")
+        size = int.from_bytes(data[offset:offset + 2], "little")
+        offset += 2
+        if not size or offset + size > len(data):
+            raise ValueError(f"invalid frame length in {path}")
+        frames.append(data[offset:offset + size])
+        offset += size
+    return frames
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mem", required=True, help="memory hex (byte-per-line or word)")
     ap.add_argument("--base", default=hex(RESET_PC))
     ap.add_argument("--pkt", action="append", default=[], help="packet frame bin (repeatable)")
+    ap.add_argument("--frames", type=Path, help="multi-frame fixture (u16 LE length + bytes per frame)")
     ap.add_argument("--max-inst", type=int, default=100000)
     ap.add_argument("--trace", type=Path, help="write CSV trace")
     ap.add_argument("--compare", type=Path, help="compare against DUT CSV")
@@ -472,6 +490,8 @@ def main() -> int:
     mem = Mem()
     mem.load_hex32(Path(args.mem), int(args.base, 0))
     frames = [Path(p).read_bytes() for p in args.pkt]
+    if args.frames:
+        frames.extend(load_frames_bin(args.frames))
     iss = ISS(mem, PacketWindow(frames), csr_events=csr_events)
     rows = []
     for _ in range(args.max_inst):

@@ -27,8 +27,8 @@ EXPECT_SIDE = 0
 MSG_TYPE = 0x41
 
 
-def build_frame() -> bytes:
-    payload = struct.pack(">BBII", MSG_TYPE, EXPECT_SIDE, EXPECT_PRICE, EXPECT_QTY)
+def build_frame(msg_type=MSG_TYPE, side=EXPECT_SIDE, price=EXPECT_PRICE, qty=EXPECT_QTY) -> bytes:
+    payload = struct.pack(">BBII", msg_type, side, price, qty)
     udp_len = 8 + len(payload)
     ip_len = 20 + udp_len
     eth = bytes.fromhex("020000000001020000000002") + struct.pack(">H", 0x0800)

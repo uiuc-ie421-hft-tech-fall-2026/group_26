@@ -1,0 +1,107 @@
+# NettSend changelog
+
+Newest entry first. Read this before rebasing onto `cpu_pipeline.sv`, `cpu.sv`, `pkt_axis_feeder.sv`, or `build_frame.py`.
+
+## Cached benchmark and FPGA firmware integration
+
+The cached benchmark uses `sw/bench_tick.c`, `sw/bench_link.ld`, and the 32-frame fixture. Its generated files live in `sim/obj_bench/`. It uses the current core's retirement trace and independent CSR samples for ISS checking. The existing `sw/tick.elf` and `make fpga-images` use the local-memory linker layout and the single-frame fixture. See [architecture.md](architecture.md) for the current cached workflow.
+
+## Three-layer latency scoreboard
+
+### What changed
+
+- **CSR subset** in `rtl/cpu_pipeline.sv` / `rtl/pkg/types.sv`: free-running `cycle` / `instret` counters; decode `csrrs rd, csr, x0` for `0xC00`/`0xC80` (cycle) and `0xC02`/`0xC82` (instret). Other SYSTEM encodings are nops (no traps).
+- **ISS** (`tools/rv32i_iss.py`): same CSRs; cycle-derived values are tainted; compare skips tainted / CSR absolute `rd_wdata` and store data; `--frames` reads `frames.bin`; `jal x0` matches DUT monitor (`rd_wdata=0`).
+- **Asm**: `tests/asm/csr_counters.s` in `test-pipeline` / `test-integration`.
+- **Fixture**: `tests/fixtures/build_frame.py` emits ~32 A/D messages → `frames.bin`, legacy `add_order.*`, and `sw/frame_data.h` (`FRAME_COUNT`, `frames[]`, expected best bid/ask). `--check` recomputes the book in Python.
+- **Software**: `sw/tick.c` loops messages; layer 2 loads through `pkt.h` frame pointers; layer 3 spins on `pkt_valid` / `PKT.*` / `pkt_pop`; delete handling; per-message `rdcycle`/`rdinstret` deltas into `.mailbox` at `ORIGIN+0xE000` (`sw/link.ld`). Host build prints ns per message.
+- **Feeder**: `sim/pkt_axis_feeder.sv` parameterized `DEPTH` N-frame FIFO; `DEPTH=1` keeps `tb_top` smoke unchanged.
+- **Bench**: `sim/tb_bench.sv` (ELF hex load, AXIS driver, mailbox snoop via `monitor_*`, beat-to-`PKT.POP`, stats + commit CSV). `tools/latency_report.py` aggregates min/p50/p99/max. `make bench` runs 10 DRAM seeds, masked ISS compare on both ELFs, writes `docs/latency_results.md`.
+- **Docs**: `architecture.md` / `roadmap.md` describe the cached hierarchy, contracts, CSR/mailbox/fixture, and `make bench`.
+
+### Interface or contract changes
+
+| Item | Detail |
+| ---- | ------ |
+| Ports | Unchanged at `cpu` top (`dram_*`, `pkt_*`). |
+| CSRs | Read-only `cycle` / `instret` via `csrrs rd, csr, x0` only. |
+| Fixture | `frames.bin` = repeated `(u16 LE length, bytes)`. |
+| Mailbox | Fixed VA `0xaaaae000`; snooped on commit (dirty D$ may never hit DRAM). |
+| Feeder | `DEPTH` parameter; `s_axis_tready` low only when full; `pkt_pop` advances head. |
+
+### How to verify
+
+```bash
+cd nettsend
+make fixtures
+make test-pipeline    # includes csr_counters.s
+make test-integration
+make bench            # → docs/latency_results.md, PASS bench
+make test             # sim + test-* + bench
+```
+
+Expect `PASS` lines from each suite, book `best_bid=10005 best_ask=10010`, and ISS `PASS N instructions` for both ELFs.
+
+### Known limits
+
+- No traps / full CSR file; absolute `cycle` values differ ISS vs DUT (masked).
+- Beat-to-pop includes AXIS queueing when the feeder is filled ahead of the CPU.
+- Single outstanding dmem; cache RTL under `archive/OOO_core/` untouched.
+- `make bench` is the scoreboard only — not a board or MAC bring-up.
+
+### Who is affected
+
+- **Daniel**: rebase before editing `cpu_pipeline.sv` / `types.sv` (CSR decode + counters in EX).
+- **Ethan**: `pkt_axis_feeder` now has `DEPTH` and multi-frame FIFO semantics; `DEPTH=1` preserves old smoke.
+- **Constantine**: `build_frame.py` is multi-message; consumers must use `frames.bin` / `frame_data.h`, not a single add-only frame.
+- **Sreeram**: owns `make bench`, `latency_report.py`, and these docs.
+
+---
+
+## Cache integration (`0566d1f` / `3085fda`)
+
+Recorded after the fact — the team never got a writeup when this landed. Tree was still under `spot/` in those commits; paths below use current `nettsend/`.
+
+### What changed
+
+- `rtl/cpu.sv` is `cpu_pipeline` + `memory_subsystem`. Top ports are `dram_*` + `pkt_*`; `imem_*` / `dmem_*` are internal.
+- Pipeline rewrite: valid bits, MEM owns dmem, fetch skid + drop-on-redirect, `pkt_pop` only on EX fire, commit tied to `mem_wb.valid`.
+- New adapters: `rtl/memory/{icache,dcache}_adapter.sv`, `memory_subsystem.sv`.
+- Sim: `dram_model.sv`, SRAM stubs, `tb_pipeline` / `tb_icache_adapter` / `tb_dcache_adapter` / `tb_cache_integration`.
+- Tools: `rv32i_iss.py`, `asm2hex.py`, `elf2hex.py`; asm fixtures under `tests/asm/`.
+- Makefile `test-pipeline`, `test-icache`, `test-dcache`, `test-integration`.
+- OoO cache RTL consumed from `archive/OOO_core/mp_ooo` (moved in `3085fda`); cache RTL itself unchanged.
+- Later tree rename: `spot/` → `nettsend/`.
+
+### Interface or contract changes
+
+| Item | Detail |
+| ---- | ------ |
+| `cpu` ports | `imem_*`/`dmem_*` removed from top; use `dram_*` + `pkt_*`. |
+| imem | Hold addr+rmask until resp; drop rmask in resp cycle; on redirect keep outstanding, drop that resp, then fetch target. |
+| dmem | MEM-owned; hold until resp (≥1 cycle); at most one outstanding. |
+| pkt | Combinational window; `pkt_pop` on EX fire of valid `PKT.POP` only. |
+| Reset PC | `0xaaaaa000`. |
+
+### How to verify
+
+```bash
+cd nettsend
+make sim
+make test-pipeline
+make test-icache
+make test-dcache
+make test-integration
+```
+
+### Known limits
+
+- No `ufp_interrupt`, no multiple outstanding dmem ops, no traps/CSR file (CSR subset added in the entry above).
+- Packet window bypasses caches by design.
+
+### Who is affected
+
+- **Daniel**: pipeline and `cpu.sv` boundary changed under you — rebase before further pipeline edits.
+- **Ethan**: feeder still sits outside the caches; contract unchanged at that time (`DEPTH` came later).
+- **Constantine**: fixture format was still single-frame add-order then.
+- **Sreeram**: docs and later scoreboard sit on top of this hierarchy.

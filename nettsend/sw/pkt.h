@@ -60,7 +60,14 @@ static inline void pkt_pop(void)
 
 #else
 
-#ifdef HOST_BUILD
+#ifdef NETTSEND_CACHED_BENCH
+static const volatile uint8_t *_packet_image;
+
+static inline void pkt_set_frame(const uint8_t *frame)
+{
+    _packet_image = frame;
+}
+#elif defined(HOST_BUILD)
 extern volatile uint8_t _packet_image[FRAME_LEN];
 #else
 // Absolute DTCM symbol provided by the linker. The loader supplies its bytes.

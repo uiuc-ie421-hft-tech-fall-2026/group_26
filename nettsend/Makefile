@@ -31,10 +31,16 @@ PIPELINE_SEEDS ?= 1 2 3 5 7 11 13 17 19 23 29 31 37 41 43 47 53 59 61 67
 INTEGRATION_SEEDS ?= 1 2 3 5 7 11 13 17 19 23
 PIPELINE_TIMEOUT ?= 30000
 INTEGRATION_TIMEOUT ?= 100000
+BENCH_REPORT ?= docs/latency_results.md
+BENCH_DIR := sim/obj_bench
+BENCH_FRAMES := tests/fixtures/frames.bin
+BENCH_SW := sw/bench_tick.c sw/pkt.h sw/frame_data.h sw/nettsend_v1.h $(BENCH_DIR)/bench_frames.h
 
 RV_CFLAGS := -O2 -Wall -Wextra -std=c11 --target=riscv32 -march=rv32i_zicsr -mabi=ilp32 \
 	-ffreestanding -fno-builtin -fno-stack-protector -msmall-data-limit=0 -Isw
 RV_LDFLAGS := -nostdlib -nostartfiles --ld-path=$(LD_PATH) -Wl,--no-relax,-T,sw/link.ld
+BENCH_LDFLAGS := -nostdlib -nostartfiles --ld-path=$(LD_PATH) -Wl,--no-relax,-T,sw/bench_link.ld
+BENCH_CFLAGS := -DNETTSEND_CACHED_BENCH -I$(BENCH_DIR)
 HOST_CFLAGS := -O2 -Wall -Wextra -std=c11 -DHOST_BUILD -Isw
 
 # Packages first
@@ -90,7 +96,7 @@ MMIO_HEX := $(patsubst %.s,%.hex,$(wildcard tests/mmio/*.s))
 
 .PHONY: all tools fixtures check host riscv fpga-images asm sim check-verilator check-cache \
 	contract contract-check test-contract test-build test-memory-models test-core-contract lint-core \
-	test-pipeline test-icache test-dcache test-integration lint-tcm lint-pkt-v1 test-elf test-pkt-v1 test clean
+	test-pipeline test-icache test-dcache test-integration lint-tcm lint-pkt-v1 test-elf test-pkt-v1 bench test clean
 
 all: tools fixtures host riscv asm sim
 
@@ -282,7 +288,46 @@ test-integration: asm $(MMIO_HEX) check-verilator check-cache
 	sim/obj_integration/Vtb_cache_integration +PROG=tests/mmio/fetch.hex +EXPECT_MMIO=40000000 +EXPECT_PREFIX=2
 	@echo "PASS test-integration"
 
-test: test-build test-contract test-memory-models test-core-contract test-elf test-pkt-v1 sim test-pipeline test-icache test-dcache test-integration
+# ---- Three-layer cached latency benchmark ----
+$(BENCH_DIR)/bench_frames.h: tests/fixtures/build_bench_frames.py tests/fixtures/build_frame.py $(BENCH_FRAMES)
+	@mkdir -p $(BENCH_DIR)
+	$(PYTHON) $< --check --header $@
+
+$(BENCH_DIR)/tick_host: $(BENCH_SW)
+	$(HOST_CC) $(HOST_CFLAGS) $(BENCH_CFLAGS) $< -o $@
+
+$(BENCH_DIR)/tick.elf: $(BENCH_SW) sw/start.S sw/bench_link.ld
+	$(CC) $(RV_CFLAGS) $(BENCH_CFLAGS) $(BENCH_LDFLAGS) sw/start.S $< -o $@
+
+$(BENCH_DIR)/tick_pkt.elf: $(BENCH_SW) sw/start.S sw/bench_link.ld
+	$(CC) $(RV_CFLAGS) $(BENCH_CFLAGS) -DSPOT_PKT_ISA $(BENCH_LDFLAGS) sw/start.S $< -o $@
+
+$(BENCH_DIR)/%.hex: $(BENCH_DIR)/%.elf tools/elf2hex.py
+	$(PYTHON) tools/elf2hex.py $< -o $@
+
+bench: $(BENCH_DIR)/tick.hex $(BENCH_DIR)/tick_pkt.hex $(BENCH_DIR)/tick_host check-verilator check-cache
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_bench \
+		-Mdir $(BENCH_DIR) -Irtl -Irtl/pkg -Irtl/memory \
+		$(PKG_SRCS) $(HELPER_SRCS) $(SRAM_SRCS) $(CACHE_SRCS) $(PIPE_SRCS) $(MEM_SRCS) \
+		sim/dram_model.sv sim/core_checker.sv sim/pkt_axis_feeder.sv sim/tb_bench.sv
+	$(BENCH_DIR)/tick_host > $(BENCH_DIR)/host.txt
+	@set -eu; for seed in 1 2 3 5 7 11 13 17 19 23; do \
+	  $(BENCH_DIR)/Vtb_bench +PROG=$(BENCH_DIR)/tick.hex +SEED=$$seed +USE_PKT=0 \
+	    +CSR_EVENTS=$(BENCH_DIR)/csr_l2.csv +TRACE=$(BENCH_DIR)/dut_l2.csv \
+	    +STATS=$(BENCH_DIR)/stats_l2_$$seed.csv; \
+	  $(BENCH_DIR)/Vtb_bench +PROG=$(BENCH_DIR)/tick_pkt.hex +SEED=$$seed +USE_PKT=1 \
+	    +CSR_EVENTS=$(BENCH_DIR)/csr_l3.csv +TRACE=$(BENCH_DIR)/dut_l3.csv \
+	    +STATS=$(BENCH_DIR)/stats_l3_$$seed.csv +FRAMES=$(BENCH_FRAMES); \
+	done
+	$(PYTHON) tools/rv32i_iss.py --mem $(BENCH_DIR)/tick.hex --max-inst 50000 \
+		--csr-events $(BENCH_DIR)/csr_l2.csv --trace $(BENCH_DIR)/iss_l2.csv --compare $(BENCH_DIR)/dut_l2.csv
+	$(PYTHON) tools/rv32i_iss.py --mem $(BENCH_DIR)/tick_pkt.hex --frames $(BENCH_FRAMES) --max-inst 50000 \
+		--csr-events $(BENCH_DIR)/csr_l3.csv --trace $(BENCH_DIR)/iss_l3.csv --compare $(BENCH_DIR)/dut_l3.csv
+	$(PYTHON) tools/latency_report.py --host $(BENCH_DIR)/host.txt \
+		--l2 '$(BENCH_DIR)/stats_l2_*.csv' --l3 '$(BENCH_DIR)/stats_l3_*.csv' --out "$(BENCH_REPORT)"
+	@echo "PASS bench"
+
+test: test-build test-contract test-memory-models test-core-contract test-elf test-pkt-v1 sim test-pipeline test-icache test-dcache test-integration bench
 	@echo "PASS all NettSend tests"
 
 clean:
@@ -290,4 +335,4 @@ clean:
 	rm -f build/fpga/itcm.hex build/fpga/dtcm.hex
 	rm -f tests/asm/*.hex tests/mmio/*.hex
 	rm -rf sim/obj sim/obj_pipeline sim/obj_icache sim/obj_dcache sim/obj_integration \
-		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover sim/obj_tcm_bank sim/obj_elf sim/obj_pkt_v1
+		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover sim/obj_tcm_bank sim/obj_elf sim/obj_pkt_v1 $(BENCH_DIR)
