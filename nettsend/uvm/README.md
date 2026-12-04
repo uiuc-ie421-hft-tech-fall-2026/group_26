@@ -295,5 +295,24 @@ make test-uvm-tx
 
 The runner uses seeds 1, 7, and 23 by default. Logs and coverage data are
 written under `sim/obj_uvm_tx/runs/`.
+
+## Full RX-to-CPU-to-TX UVM environment
+
+`ns_e2e_tb.sv` instantiates the complete `nettsend_rx_system` and runs a small
+RV32 firmware image that configures and arms RX, reads packet fields through
+the custom packet instructions, stages tickets, sends them with `net.send`,
+and exits after the feed session-end marker. The sequence sends two seeded,
+valid MoldUDP64 Add Order messages and then closes the session. The scoreboard
+checks CPU packet-pop and ticket-enqueue retirements, ticket launch metadata,
+serialized frame bytes and checksums, and final RX/TX drain state. TX output
+uses seeded backpressure.
+
+```sh
+make build-uvm-e2e-verilator
+make test-uvm-e2e
+```
+
+The runner uses seeds 1, 7, and 23 by default. Firmware images, logs, and
+coverage data are written under `sim/obj_uvm_e2e/`.
 Reset clears pending protocol obligations but preserves `error_count`. The
 testbench is responsible for ending a run after pending operations drain.

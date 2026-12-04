@@ -112,11 +112,15 @@ UVM_ROLLOVER_BINARY := sim/obj_uvm_verilator_rollover/Vns_cpu_tb
 UVM_OWNERSHIP_BINARY := sim/obj_uvm_ownership/Vns_ownership_tb
 UVM_RX_BINARY := sim/obj_uvm_rx/Vns_rx_tb
 UVM_TX_BINARY := sim/obj_uvm_tx/Vns_tx_tb
+UVM_E2E_DIR := sim/obj_uvm_e2e
+UVM_E2E_BINARY := $(UVM_E2E_DIR)/Vns_e2e_tb
+UVM_E2E_HEX := $(UVM_E2E_DIR)/itcm.hex $(UVM_E2E_DIR)/dtcm.hex $(UVM_E2E_DIR)/exit_pc.txt
 
 .PHONY: all tools fixtures check host riscv asm sim check-verilator check-cache \
 	contract contract-check test-contract test-build test-memory-models test-core-contract test-pkt-exec test-nettsend-mmio lint-core \
 	check-uvm build-uvm-verilator build-uvm-verilator-rollover build-uvm-ownership-verilator \
-	build-uvm-tx-verilator test-uvm-smoke test-uvm-sequences test-uvm-suite test-uvm-ownership test-uvm-rx test-uvm-tx \
+	build-uvm-tx-verilator build-uvm-e2e-verilator test-uvm-e2e \
+	test-uvm-smoke test-uvm-sequences test-uvm-suite test-uvm-ownership test-uvm-rx test-uvm-tx \
 	test-pipeline test-icache test-dcache test-integration lint-tcm lint-pkt-v1 test-elf test-pkt-v1 \
 	lint-ownership test-ownership lint-rx test-rx test-rx-feed lint-rx-system test-rx-system test-tx test-tx-serializer \
 	test-e2e bench-replay bench test clean
@@ -258,6 +262,28 @@ build-uvm-tx-verilator: $(UVM_TX_BINARY)
 
 test-uvm-tx: build-uvm-tx-verilator
 	$(PYTHON) tools/run_uvm_tx.py --sim $(UVM_TX_BINARY)
+
+$(UVM_E2E_HEX) &: uvm/ns_e2e_smoke.s tools/build_uvm_e2e.py tools/asm2hex.py tools/elf2hex.py
+	$(PYTHON) tools/build_uvm_e2e.py --outdir $(UVM_E2E_DIR)
+
+$(UVM_E2E_BINARY): $(UVM_HOME)/src/uvm_pkg.sv $(CORE_PKGS) rtl/network/rx_pkg.sv rtl/network/tx_pkg.sv \
+		uvm/ns_e2e_if.sv uvm/ns_e2e_uvm_pkg.sv uvm/ns_e2e_sequences.svh uvm/ns_e2e_tests.svh \
+		uvm/ns_e2e_tb.sv sim/core_checker.sv $(PIPE_SRCS) $(TCM_SRCS) $(RX_SRCS) $(OWNERSHIP_SRCS) \
+		$(FEED_SRCS) $(TX_SERIAL_SRCS) rtl/network/tx_command_queue.sv rtl/network/nettsend_mmio.sv \
+		rtl/nettsend_rx_system.sv | check-uvm
+	@mkdir -p $(UVM_E2E_DIR)
+	$(VERILATOR) $(UVM_FLAGS) --top-module ns_e2e_tb -Mdir $(UVM_E2E_DIR) \
+		$(UVM_HOME)/src/uvm_pkg.sv $(CORE_PKGS) rtl/network/rx_pkg.sv rtl/network/tx_pkg.sv \
+		uvm/ns_e2e_if.sv uvm/ns_e2e_uvm_pkg.sv $(PIPE_SRCS) $(TCM_SRCS) \
+		rtl/network/rx_stream_adapter.sv rtl/network/rx_frame_capture.sv $(OWNERSHIP_SRCS) \
+		rtl/network/rx_feed_header.sv rtl/network/rx_feed_parser.sv rtl/network/rx_feed.sv \
+		rtl/network/tx_stream_adapter.sv rtl/network/tx_serializer.sv rtl/network/tx_command_queue.sv \
+		rtl/network/nettsend_mmio.sv rtl/nettsend_rx_system.sv sim/core_checker.sv uvm/ns_e2e_tb.sv
+
+build-uvm-e2e-verilator: $(UVM_E2E_BINARY) $(UVM_E2E_HEX)
+
+test-uvm-e2e: build-uvm-e2e-verilator
+	$(PYTHON) tools/run_uvm_e2e.py --sim $(UVM_E2E_BINARY) --images $(UVM_E2E_DIR)
 
 test-memory-models: check-verilator
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_memory_models \
@@ -572,5 +598,5 @@ clean:
 		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover sim/obj_tcm_bank sim/obj_elf sim/obj_pkt_v1 sim/obj_bench \
 		sim/obj_ownership sim/obj_ownership_odd sim/obj_ownership_wrap sim/obj_owned sim/obj_rx sim/obj_rx_feed \
 		sim/obj_pkt_exec sim/obj_nettsend_mmio sim/obj_uvm_verilator sim/obj_uvm_verilator_rollover \
-		sim/obj_uvm_cases sim/obj_uvm sim/obj_uvm_sequences sim/obj_uvm_ownership sim/obj_uvm_rx sim/obj_uvm_tx \
+		sim/obj_uvm_cases sim/obj_uvm sim/obj_uvm_sequences sim/obj_uvm_ownership sim/obj_uvm_rx sim/obj_uvm_tx sim/obj_uvm_e2e \
 		$(RX_SYSTEM_DIR) $(TX_TEST_DIR) $(TX_SERIAL_TEST_DIR) $(REPLAY_DIR)

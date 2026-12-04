@@ -1,0 +1,31 @@
+interface ns_e2e_if(input logic clk);
+    import nettsend_v1_pkg::*;
+    import rx_pkg::*;
+    import rv32i_types::*;
+
+    logic rst;
+    logic [63:0] timestamp;
+    logic s_valid,s_ready,s_sop,s_eop,s_mac_error;
+    logic [127:0] s_data;
+    logic [15:0] s_keep;
+    logic [31:0] s_status;
+    logic config_valid,config_ready;
+    feed_config_t config_data;
+    feed_symbol_t config_symbols[3];
+    logic configured,armed,session_closed,rx_busy;
+    logic [31:0] epoch,feed_fault;
+    logic [63:0] expected_sequence;
+    logic [15:0] occupancy;
+    logic m_valid,m_ready,m_sop,m_eop,tx_busy,tx_launch;
+    logic [127:0] m_data;
+    logic [15:0] m_keep,tx_occupancy;
+    logic [63:0] tx_launch_timestamp,send_successes,send_rejections,tx_packets;
+    ticket_command_t tx_launch_command;
+    ticket_staging_t ticket_staging;
+    logic halted;
+    logic [2:0] fault_code;
+    logic [31:0] fault_pc,fault_inst,fault_value;
+    logic [63:0] cycle_count,instret_count,exit_pc;
+    core_trace_t trace;
+    core_events_t events;
+endinterface
