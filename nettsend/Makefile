@@ -25,8 +25,10 @@ LD_PATH := ld.lld
 endif
 
 HOST_CC ?= clang
-VERILATOR ?= verilator
+VERILATOR ?= $(if $(wildcard $(ROOT)/.tools/verilator-install/bin/verilator),$(ROOT)/.tools/verilator-install/bin/verilator,verilator)
 PYTHON ?= python3
+PERL5LIB := $(ROOT)/.tools/perl5$(if $(PERL5LIB),:$(PERL5LIB))
+export PERL5LIB
 PIPELINE_SEEDS ?= 1 2 3 5 7 11 13 17 19 23 29 31 37 41 43 47 53 59 61 67
 INTEGRATION_SEEDS ?= 1 2 3 5 7 11 13 17 19 23
 PIPELINE_TIMEOUT ?= 30000
@@ -95,8 +97,25 @@ ASM_SRC := $(wildcard tests/asm/*.s)
 ASM_HEX := $(ASM_SRC:.s=.hex)
 MMIO_HEX := $(patsubst %.s,%.hex,$(wildcard tests/mmio/*.s))
 
+UVM_HOME ?= $(ROOT)/.tools/uvm-verilator
+UVM_FLAGS := --binary --timing --assert --coverage-user -j 1 --timescale 1ns/1ps -CFLAGS -O0 \
+	-Wno-fatal -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM \
+	-Wno-CASEINCOMPLETE -Wno-BLKSEQ -Wno-UNOPTFLAT -Wno-PINCONNECTEMPTY \
+	-Wno-IMPORTSTAR -Wno-SYMRSVDWORD -Wno-EOFNEWLINE -Wno-VARHIDDEN \
+	-Wno-UNDRIVEN -Wno-UNUSEDGENVAR -Wno-ASCRANGE +define+UVM_NO_DPI \
+	-I$(UVM_HOME)/src -Iuvm
+UVM_RTL_SRCS := $(UVM_HOME)/src/uvm_pkg.sv rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv \
+	uvm/ns_cpu_if.sv uvm/ns_cpu_uvm_pkg.sv rtl/network/pkt_exec.sv rtl/regfile.sv \
+	rtl/cpu_pipeline.sv sim/core_checker.sv uvm/ns_cpu_tb.sv
+UVM_BINARY := sim/obj_uvm_verilator/Vns_cpu_tb
+UVM_ROLLOVER_BINARY := sim/obj_uvm_verilator_rollover/Vns_cpu_tb
+UVM_OWNERSHIP_BINARY := sim/obj_uvm_ownership/Vns_ownership_tb
+UVM_RX_BINARY := sim/obj_uvm_rx/Vns_rx_tb
+
 .PHONY: all tools fixtures check host riscv asm sim check-verilator check-cache \
-	contract contract-check test-contract test-build test-memory-models test-core-contract lint-core \
+	contract contract-check test-contract test-build test-memory-models test-core-contract test-pkt-exec test-nettsend-mmio lint-core \
+	check-uvm build-uvm-verilator build-uvm-verilator-rollover build-uvm-ownership-verilator \
+	test-uvm-smoke test-uvm-sequences test-uvm-suite test-uvm-ownership test-uvm-rx \
 	test-pipeline test-icache test-dcache test-integration lint-tcm lint-pkt-v1 test-elf test-pkt-v1 \
 	lint-ownership test-ownership lint-rx test-rx test-rx-feed lint-rx-system test-rx-system test-tx test-tx-serializer \
 	test-e2e bench-replay bench test clean
@@ -149,6 +168,80 @@ test-core-contract: contract-check check-verilator lint-core
 		-Mdir sim/obj_core_rollover rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv \
 		$(PIPE_SRCS) sim/mem_delay.sv sim/core_checker.sv sim/tb_core_contract.sv
 	$(PYTHON) tools/test_core_contract.py
+
+test-pkt-exec: check-verilator
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_pkt_exec \
+		-Mdir sim/obj_pkt_exec rtl/pkg/nettsend_v1_pkg.sv rtl/network/pkt_exec.sv sim/tb_pkt_exec.sv
+	sim/obj_pkt_exec/Vtb_pkt_exec
+
+test-nettsend-mmio: check-verilator
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_nettsend_mmio \
+		-Mdir sim/obj_nettsend_mmio rtl/pkg/nettsend_v1_pkg.sv rtl/network/rx_pkg.sv \
+		rtl/network/nettsend_mmio.sv sim/tb_nettsend_mmio.sv
+	sim/obj_nettsend_mmio/Vtb_nettsend_mmio
+
+check-uvm: check-verilator
+	@test -f "$(UVM_HOME)/src/uvm_pkg.sv" || { echo "missing UVM sources at $(UVM_HOME); run tools/setup_verilator.sh"; exit 1; }
+
+$(UVM_BINARY): $(UVM_RTL_SRCS) uvm/ns_cpu_coverage.svh uvm/ns_cpu_effect_scoreboard.svh \
+		uvm/ns_cpu_sequences.svh uvm/ns_cpu_tests.svh | check-uvm
+	@mkdir -p sim/obj_uvm_verilator
+	$(VERILATOR) $(UVM_FLAGS) \
+		--top-module ns_cpu_tb -Mdir sim/obj_uvm_verilator $(UVM_RTL_SRCS)
+
+$(UVM_ROLLOVER_BINARY): $(UVM_RTL_SRCS) uvm/ns_cpu_coverage.svh uvm/ns_cpu_effect_scoreboard.svh \
+		uvm/ns_cpu_sequences.svh uvm/ns_cpu_tests.svh | check-uvm
+	@mkdir -p sim/obj_uvm_verilator_rollover
+	$(VERILATOR) $(UVM_FLAGS) \
+		--top-module ns_cpu_tb -GCYCLE_RESET_VALUE=64\'h00000000fffffff0 \
+		-GINSTRET_RESET_VALUE=64\'h00000000fffffffc -Mdir sim/obj_uvm_verilator_rollover $(UVM_RTL_SRCS)
+
+build-uvm-verilator: $(UVM_BINARY)
+
+build-uvm-verilator-rollover: $(UVM_ROLLOVER_BINARY)
+
+test-uvm-smoke: build-uvm-verilator
+	$(PYTHON) tools/run_uvm_verilator.py
+
+test-uvm-sequences: build-uvm-verilator
+	$(PYTHON) tools/run_uvm_sequences.py
+
+test-uvm-suite: build-uvm-verilator build-uvm-verilator-rollover
+	$(PYTHON) tools/run_uvm_suite.py --run
+
+$(UVM_OWNERSHIP_BINARY): $(UVM_HOME)/src/uvm_pkg.sv rtl/pkg/nettsend_v1_pkg.sv \
+		uvm/ns_ownership_if.sv uvm/ns_ownership_uvm_pkg.sv uvm/ns_ownership_sequences.svh \
+		uvm/ns_ownership_tests.svh uvm/ns_ownership_tb.sv rtl/network/packet_store.sv \
+		rtl/network/slot_allocator.sv rtl/network/descriptor_queue.sv rtl/network/packet_ownership.sv | check-uvm
+	@mkdir -p sim/obj_uvm_ownership
+	$(VERILATOR) $(UVM_FLAGS) --top-module ns_ownership_tb \
+		-Mdir sim/obj_uvm_ownership $(UVM_HOME)/src/uvm_pkg.sv rtl/pkg/nettsend_v1_pkg.sv \
+		uvm/ns_ownership_if.sv uvm/ns_ownership_uvm_pkg.sv rtl/network/packet_store.sv \
+		rtl/network/slot_allocator.sv rtl/network/descriptor_queue.sv rtl/network/packet_ownership.sv \
+		uvm/ns_ownership_tb.sv
+
+build-uvm-ownership-verilator: $(UVM_OWNERSHIP_BINARY)
+
+test-uvm-ownership: build-uvm-ownership-verilator
+	$(PYTHON) tools/run_uvm_ownership.py --sim $(UVM_OWNERSHIP_BINARY)
+
+$(UVM_RX_BINARY): $(UVM_HOME)/src/uvm_pkg.sv rtl/pkg/nettsend_v1_pkg.sv rtl/network/rx_pkg.sv \
+		uvm/ns_rx_if.sv uvm/ns_rx_uvm_pkg.sv uvm/ns_rx_sequences.svh uvm/ns_rx_tests.svh uvm/ns_rx_tb.sv \
+		rtl/network/rx_stream_adapter.sv rtl/network/rx_frame_capture.sv rtl/network/packet_store.sv \
+		rtl/network/slot_allocator.sv rtl/network/descriptor_queue.sv rtl/network/packet_ownership.sv \
+		rtl/network/rx_feed_header.sv rtl/network/rx_feed_parser.sv rtl/network/rx_feed.sv | check-uvm
+	@mkdir -p sim/obj_uvm_rx
+	$(VERILATOR) $(UVM_FLAGS) --top-module ns_rx_tb \
+		-Mdir sim/obj_uvm_rx $(UVM_HOME)/src/uvm_pkg.sv rtl/pkg/nettsend_v1_pkg.sv rtl/network/rx_pkg.sv \
+		uvm/ns_rx_if.sv uvm/ns_rx_uvm_pkg.sv rtl/network/rx_stream_adapter.sv \
+		rtl/network/rx_frame_capture.sv rtl/network/packet_store.sv rtl/network/slot_allocator.sv \
+		rtl/network/descriptor_queue.sv rtl/network/packet_ownership.sv rtl/network/rx_feed_header.sv \
+		rtl/network/rx_feed_parser.sv rtl/network/rx_feed.sv uvm/ns_rx_tb.sv
+
+build-uvm-rx-verilator: $(UVM_RX_BINARY)
+
+test-uvm-rx: build-uvm-rx-verilator
+	$(PYTHON) tools/run_uvm_rx.py --sim $(UVM_RX_BINARY)
 
 test-memory-models: check-verilator
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_memory_models \
@@ -453,7 +546,7 @@ bench: $(BENCH_DIR)/host $(BENCH_DIR)/load.hex $(BENCH_DIR)/custom.hex check-ver
 		$(PIPE_SRCS) $(MEM_SRCS) sim/dram_model.sv sim/core_checker.sv sim/pkt_axis_feeder.sv sim/tb_bench.sv
 	$(PYTHON) tools/run_bench.py --nm "$(NM)" --seeds $(BENCH_SEEDS)
 
-test: test-build test-contract test-memory-models test-core-contract test-elf test-pkt-v1 test-ownership test-rx test-e2e test-tx test-tx-serializer sim test-pipeline test-icache test-dcache test-integration bench
+test: test-build test-contract test-memory-models test-core-contract test-pkt-exec test-nettsend-mmio test-elf test-pkt-v1 test-ownership test-rx test-e2e test-tx test-tx-serializer sim test-pipeline test-icache test-dcache test-integration bench
 	@echo "PASS all NettSend tests"
 
 clean:
@@ -462,4 +555,6 @@ clean:
 	rm -rf sim/obj sim/obj_pipeline sim/obj_icache sim/obj_dcache sim/obj_integration \
 		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover sim/obj_tcm_bank sim/obj_elf sim/obj_pkt_v1 sim/obj_bench \
 		sim/obj_ownership sim/obj_ownership_odd sim/obj_ownership_wrap sim/obj_owned sim/obj_rx sim/obj_rx_feed \
+		sim/obj_pkt_exec sim/obj_nettsend_mmio sim/obj_uvm_verilator sim/obj_uvm_verilator_rollover \
+		sim/obj_uvm_cases sim/obj_uvm sim/obj_uvm_sequences sim/obj_uvm_ownership sim/obj_uvm_rx \
 		$(RX_SYSTEM_DIR) $(TX_TEST_DIR) $(TX_SERIAL_TEST_DIR) $(REPLAY_DIR)

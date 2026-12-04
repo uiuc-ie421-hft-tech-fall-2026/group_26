@@ -22,6 +22,13 @@ module ns_cpu_tb;
         .dmem_resp(vif.dmem_resp), .dmem_error(vif.dmem_error),
         .pkt_valid(vif.pkt_valid), .pkt_len(vif.pkt_len), .pkt_pop(vif.pkt_pop),
         .pkt_addr(vif.pkt_addr), .pkt_rdata(vif.pkt_rdata),
+        // Keep the version-1 request/release/send interface explicitly idle:
+        // this environment currently verifies the legacy packet-window ISA.
+        .pkt_context('0), .pkt_release_valid(), .pkt_release_ready(1'b1), .pkt_release(),
+        .pkt_req_valid(), .pkt_req_ready(1'b1), .pkt_req(), .pkt_rsp_valid(1'b0),
+        .pkt_rsp_ready(), .pkt_rsp('0), .pkt_read_fault(), .pkt_status(),
+        .ticket_staging('0), .send_valid(), .send_ready(1'b1), .send_req(),
+        .send_rsp_valid(1'b0), .send_rsp_ready(), .send_rsp('0),
         .halted(vif.halted), .fault_code(vif.fault_code), .fault_pc(vif.fault_pc),
         .fault_inst(vif.fault_inst), .fault_value(vif.fault_value),
         .cycle_count(vif.cycle_count), .instret_count(vif.instret_count), .trace(trace), .events(events)
@@ -65,10 +72,11 @@ module ns_cpu_tb;
     assign vif.event_csr_address = events.csr_address;
     assign vif.event_ticket_enqueue = events.ticket_enqueue;
 
-    // The packet interface starts empty. Packet items can be supplied through
-    // env.packet_agent.sequencer by tests added later.
+    // Packet fixtures are loaded by the selected test after UVM construction;
+    // the default remains empty unless a test or sequence supplies frames.
     initial begin
-        string test_name = "ns_cpu_test";
+        string test_name;
+        test_name = "ns_cpu_test";
         vif.rst = 1;
         uvm_config_db#(virtual ns_cpu_if)::set(null, "uvm_test_top*", "vif", vif);
         uvm_config_db#(logic [63:0])::set(null, "uvm_test_top", "cycle_reset_value", CYCLE_RESET_VALUE);

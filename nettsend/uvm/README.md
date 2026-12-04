@@ -238,5 +238,45 @@ This checker and self-test do not establish eventual response
 liveness, instruction-to-transaction identity, context ownership, packet data
 correctness, send decision priority, enqueue effects, or CPU stale-response
 handling. Those checks require the real endpoints and their observation points.
+
+## Packet ownership UVM environment
+
+`ns_ownership_tb.sv` provides a separate UVM top for `packet_ownership` and its
+slot allocator, descriptor queue, and packet store. Its active agent submits
+seeded legal frame groups, writes randomized payload bytes, reads each published
+message at randomized widths and offsets, holds responses under backpressure,
+and releases descriptors. The scoreboard checks published descriptor order,
+context generation changes, occupancy, and context-valid consistency. Coverage
+tracks frame sizes, descriptor counts, queue occupancy, read width/fault, and
+response stall length. The SV transaction also declares the legal constraints;
+the seeded generator selects from those legal ranges so Verilator does not need
+an external SAT solver.
+
+```sh
+make build-uvm-ownership-verilator
+make test-uvm-ownership
+```
+
+The runner uses seeds 1, 7, and 23 by default. Simulation logs and per-seed
+Verilator coverage data are written under `sim/obj_uvm_ownership/runs/`.
+
+## RX feed UVM environment
+
+`ns_rx_tb.sv` verifies the integrated `rx_feed` boundary, including stream
+capture, Ethernet/IPv4/UDP/MoldUDP64 parsing, descriptor publication, and
+ownership release. The stream agent creates seeded frames with selected and
+filtered messages, plus unsupported, foreign, and bad-IP-checksum outcomes. The
+scoreboard predicts feed counters, sequence/epoch changes, TX permission, and
+published descriptor metadata. The monitor checks stream stability if ingress
+is backpressured; coverage samples frame outcome, message count, and admitted
+message count.
+
+```sh
+make build-uvm-rx-verilator
+make test-uvm-rx
+```
+
+The runner uses seeds 1, 7, and 23 by default. Logs and coverage data are
+written under `sim/obj_uvm_rx/runs/`.
 Reset clears pending protocol obligations but preserves `error_count`. The
 testbench is responsible for ending a run after pending operations drain.

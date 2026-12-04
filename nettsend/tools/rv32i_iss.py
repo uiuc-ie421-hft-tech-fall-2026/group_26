@@ -432,6 +432,7 @@ class ISS:
         rec = {
             "order": self.order,
             "pc": pc,
+            "next_pc": next_pc,
             "inst": inst,
             "rd": rd if reg_we else 0,
             "rd_wdata": rd_wdata if reg_we else 0,
