@@ -13,7 +13,9 @@ module nettsend_mmio
     input message_context_t pkt_context,
     input pkt_fault_t pkt_read_fault,
     input logic occupied_release, read_fault_event,
-    input logic [15:0] occupancy,
+    input logic [15:0] occupancy, tx_occupancy,
+    input send_reason_t send_reason,
+    input logic [63:0] send_successes, send_rejections,
     input logic configured, armed, session_closed, resync_ready,
     input logic [31:0] epoch, feed_fault,
     input rx_stats_t capture_stats,
@@ -31,7 +33,7 @@ module nettsend_mmio
     logic [31:0] offset, decoded_data, saved_wdata, telemetry_offset;
     logic [TELEM_COUNT-1:0][63:0] live, snapshot;
     logic [TELEM_INDEX_BITS-1:0] telemetry_index;
-    logic [63:0] releases, read_faults, high_water, current_high_water;
+    logic [63:0] releases, read_faults, high_water, current_high_water, tx_high_water, current_tx_high_water;
     write_t decoded_write, saved_write;
 
     function automatic logic [63:0] sat_sum(input logic [63:0] left, right);
@@ -41,6 +43,7 @@ module nettsend_mmio
     endfunction
 
     assign current_high_water = {48'd0, occupancy} > high_water ? {48'd0, occupancy} : high_water;
+    assign current_tx_high_water = {48'd0, tx_occupancy} > tx_high_water ? {48'd0, tx_occupancy} : tx_high_water;
     assign live[(NETTSEND_REG_TELEM_RX_FRAMES_LO - TELEM_BASE)/8] = capture_stats.frames;
     assign live[(NETTSEND_REG_TELEM_ACCEPTED_FRAMES_LO - TELEM_BASE)/8] = feed_stats.accepted_frames;
     assign live[(NETTSEND_REG_TELEM_MALFORMED_FRAMES_LO - TELEM_BASE)/8] =
@@ -51,11 +54,11 @@ module nettsend_mmio
         sat_sum(sat_sum(feed_stats.gaps, feed_stats.overlaps), feed_stats.session_faults);
     assign live[(NETTSEND_REG_TELEM_RELEASED_MESSAGES_LO - TELEM_BASE)/8] = releases;
     assign live[(NETTSEND_REG_TELEM_READ_FAULTS_LO - TELEM_BASE)/8] = read_faults;
-    assign live[(NETTSEND_REG_TELEM_SEND_SUCCESSES_LO - TELEM_BASE)/8] = 64'd0;
-    assign live[(NETTSEND_REG_TELEM_SEND_REJECTIONS_LO - TELEM_BASE)/8] = 64'd0;
+    assign live[(NETTSEND_REG_TELEM_SEND_SUCCESSES_LO - TELEM_BASE)/8] = send_successes;
+    assign live[(NETTSEND_REG_TELEM_SEND_REJECTIONS_LO - TELEM_BASE)/8] = send_rejections;
     assign live[(NETTSEND_REG_TELEM_TX_PACKETS_LO - TELEM_BASE)/8] = 64'd0;
     assign live[(NETTSEND_REG_TELEM_RX_QUEUE_HIGH_WATER_LO - TELEM_BASE)/8] = current_high_water;
-    assign live[(NETTSEND_REG_TELEM_TX_QUEUE_HIGH_WATER_LO - TELEM_BASE)/8] = 64'd0;
+    assign live[(NETTSEND_REG_TELEM_TX_QUEUE_HIGH_WATER_LO - TELEM_BASE)/8] = current_tx_high_water;
 
     assign offset = mmio_addr - NETTSEND_MMIO_BASE;
     assign telemetry_word = offset >= TELEM_BASE && offset <= TELEM_LAST;
@@ -95,7 +98,7 @@ module nettsend_mmio
                 NETTSEND_REG_SEQUENCE_HI:
                     if (pkt_context.valid) decoded_data = pkt_context.descriptor.feed_sequence[63:32];
                 NETTSEND_REG_EPOCH: decoded_data = epoch;
-                NETTSEND_REG_SEND_REASON: decoded_data = 32'(NETTSEND_SEND_OK);
+                NETTSEND_REG_SEND_REASON: decoded_data = 32'(send_reason);
                 NETTSEND_REG_INGRESS_TIMESTAMP_LO:
                     if (pkt_context.valid) decoded_data = pkt_context.descriptor.ingress_timestamp[31:0];
                 NETTSEND_REG_INGRESS_TIMESTAMP_HI:
@@ -104,7 +107,7 @@ module nettsend_mmio
                     if (pkt_context.valid) decoded_data = pkt_context.descriptor.symbol[31:0];
                 NETTSEND_REG_SYMBOL_HI:
                     if (pkt_context.valid) decoded_data = pkt_context.descriptor.symbol[63:32];
-                NETTSEND_REG_QUEUE_OCCUPANCY: decoded_data = {16'd0, occupancy};
+                NETTSEND_REG_QUEUE_OCCUPANCY: decoded_data = {tx_occupancy, occupancy};
                 NETTSEND_REG_TICKET_SIDE: decoded_data = {31'd0, ticket_staging.side};
                 NETTSEND_REG_TICKET_PRICE: decoded_data = ticket_staging.price;
                 NETTSEND_REG_TICKET_QUANTITY: decoded_data = ticket_staging.quantity;
@@ -151,6 +154,7 @@ module nettsend_mmio
             releases <= 0;
             read_faults <= 0;
             high_water <= 0;
+            tx_high_water <= 0;
         end else begin
             pending <= accept;
             if (accept) begin
@@ -170,6 +174,7 @@ module nettsend_mmio
             if (occupied_release) releases <= add_count(releases, 16'd1);
             if (read_fault_event) read_faults <= add_count(read_faults, 16'd1);
             high_water <= current_high_water;
+            tx_high_water <= current_tx_high_water;
         end
     end
 endmodule

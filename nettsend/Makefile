@@ -76,7 +76,7 @@ OWNERSHIP_SRCS := rtl/network/packet_store.sv rtl/network/slot_allocator.sv \
 RX_SRCS := rtl/network/rx_pkg.sv rtl/network/rx_stream_adapter.sv rtl/network/rx_frame_capture.sv
 FEED_SRCS := rtl/network/rx_feed_header.sv rtl/network/rx_feed_parser.sv rtl/network/rx_feed.sv
 RX_SYSTEM_SRCS := $(CORE_PKGS) $(PIPE_SRCS) $(TCM_SRCS) $(RX_SRCS) $(OWNERSHIP_SRCS) $(FEED_SRCS) \
-                  rtl/network/nettsend_mmio.sv rtl/nettsend_rx_system.sv
+                  rtl/network/tx_command_queue.sv rtl/network/nettsend_mmio.sv rtl/nettsend_rx_system.sv
 
 MEM_SRCS := \
 	rtl/memory/icache_adapter.sv \
@@ -97,7 +97,7 @@ MMIO_HEX := $(patsubst %.s,%.hex,$(wildcard tests/mmio/*.s))
 .PHONY: all tools fixtures check host riscv asm sim check-verilator check-cache \
 	contract contract-check test-contract test-build test-memory-models test-core-contract lint-core \
 	test-pipeline test-icache test-dcache test-integration lint-tcm lint-pkt-v1 test-elf test-pkt-v1 \
-	lint-ownership test-ownership lint-rx test-rx test-rx-feed lint-rx-system test-rx-system bench test clean
+	lint-ownership test-ownership lint-rx test-rx test-rx-feed lint-rx-system test-rx-system test-tx bench test clean
 
 all: tools fixtures host riscv asm sim
 
@@ -355,11 +355,11 @@ RX_SYSTEM_SEEDS ?= 2 5 9
 
 $(RX_SYSTEM_DIR)/load.elf: $(RX_SYSTEM_DEPS)
 	@mkdir -p $(RX_SYSTEM_DIR)
-	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) -Werror -DNETTSEND_PACKET_V1 sw/start.S sw/rx_replay.c -o $@
+	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) -Werror -DNETTSEND_PACKET_V1 -DNETTSEND_ENABLE_SEND sw/start.S sw/rx_replay.c -o $@
 
 $(RX_SYSTEM_DIR)/custom.elf: $(RX_SYSTEM_DEPS)
 	@mkdir -p $(RX_SYSTEM_DIR)
-	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) -Werror -DNETTSEND_PACKET_V1 -DSPOT_PKT_ISA sw/start.S sw/rx_replay.c -o $@
+	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) -Werror -DNETTSEND_PACKET_V1 -DNETTSEND_ENABLE_SEND -DSPOT_PKT_ISA sw/start.S sw/rx_replay.c -o $@
 
 lint-rx-system: contract-check check-verilator
 	$(VERILATOR) --lint-only --timing --assert -Wall \
@@ -373,6 +373,22 @@ test-rx-system: lint-rx-system $(RX_SYSTEM_ELFS)
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_rx_system -Mdir $(RX_SYSTEM_DIR) \
 		$(RX_SYSTEM_SRCS) sim/core_checker.sv sim/tb_rx_system.sv
 	$(PYTHON) tools/test_rx_system.py --nm "$(NM)" --seeds $(RX_SYSTEM_SEEDS)
+
+TX_TEST_DIR := sim/obj_tx
+test-tx: lint-rx-system
+	@set -eu; for depth in 8 3; do \
+	  dir=$(TX_TEST_DIR)/depth_$$depth; mkdir -p $$dir; \
+	  $(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_tx_command_queue -GDEPTH=$$depth -Mdir $$dir \
+	    rtl/pkg/nettsend_v1_pkg.sv rtl/network/rx_pkg.sv rtl/network/tx_command_queue.sv sim/tb_tx_command_queue.sv; \
+	  for seed in 2 5 9 16; do $$dir/Vtb_tx_command_queue +SEED=$$seed; done; \
+	done
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_tx_command_queue -GNEAR_ID=1\'b1 \
+		-Mdir $(TX_TEST_DIR)/near_id rtl/pkg/nettsend_v1_pkg.sv rtl/network/rx_pkg.sv \
+		rtl/network/tx_command_queue.sv sim/tb_tx_command_queue.sv
+	$(TX_TEST_DIR)/near_id/Vtb_tx_command_queue
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_pkt_v1 -GENABLE_SEND=1\'b1 -Mdir $(TX_TEST_DIR) \
+		$(CORE_PKGS) $(PIPE_SRCS) $(TCM_SRCS) sim/core_checker.sv sim/tb_pkt_v1.sv
+	$(PYTHON) tools/test_send_core.py
 
 # Legacy full-frame AXI/cache benchmark from main.
 BENCH_DIR := sim/obj_bench
@@ -400,7 +416,7 @@ bench: $(BENCH_DIR)/host $(BENCH_DIR)/load.hex $(BENCH_DIR)/custom.hex check-ver
 		$(PIPE_SRCS) $(MEM_SRCS) sim/dram_model.sv sim/core_checker.sv sim/pkt_axis_feeder.sv sim/tb_bench.sv
 	$(PYTHON) tools/run_bench.py --nm "$(NM)" --seeds $(BENCH_SEEDS)
 
-test: test-build test-contract test-memory-models test-core-contract test-elf test-pkt-v1 test-ownership test-rx test-rx-system sim test-pipeline test-icache test-dcache test-integration bench
+test: test-build test-contract test-memory-models test-core-contract test-elf test-pkt-v1 test-ownership test-rx test-rx-system test-tx sim test-pipeline test-icache test-dcache test-integration bench
 	@echo "PASS all NettSend tests"
 
 clean:
@@ -408,4 +424,4 @@ clean:
 	rm -f tests/asm/*.hex tests/mmio/*.hex
 	rm -rf sim/obj sim/obj_pipeline sim/obj_icache sim/obj_dcache sim/obj_integration \
 		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover sim/obj_tcm_bank sim/obj_elf sim/obj_pkt_v1 sim/obj_bench \
-		sim/obj_ownership sim/obj_ownership_odd sim/obj_ownership_wrap sim/obj_owned sim/obj_rx sim/obj_rx_feed $(RX_SYSTEM_DIR)
+		sim/obj_ownership sim/obj_ownership_odd sim/obj_ownership_wrap sim/obj_owned sim/obj_rx sim/obj_rx_feed $(RX_SYSTEM_DIR) $(TX_TEST_DIR)

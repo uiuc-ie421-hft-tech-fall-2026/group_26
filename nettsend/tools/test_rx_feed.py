@@ -365,6 +365,15 @@ def replay(seed, depth):
     run.check()
     run.config(base)
     run.arm()
+    run.lines.append("X")
+    run.fault(EXHAUSTED)
+    run.check()
+    run.config(base, ready=False)
+    run.arm()
+    run.check()
+    run.reset()
+    run.config(base)
+    run.arm()
     for i in range(72):
         messages = [
             read_rng.choice([add(12, b"S", price=read_rng.randrange(1 << 32)),

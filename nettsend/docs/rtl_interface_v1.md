@@ -2,7 +2,7 @@
 
 Status: frozen for implementation on November 8, 2026. Owner: Ethan (all RTL).
 
-This records chunk 0 decisions against [Architecture_Master.pdf](Architecture_Master.pdf), sections 3-10. The generated declarations are a future interface contract, not implemented version 1 CPU functionality. Current `cpu_pipeline.sv`, `sw/pkt.h`, the Python ISS, and the legacy smoke programs still use the starter's frame-relative ISA. Do not include the new header in the starter and claim version 1 support.
+This records the version 1 decisions against sections 3–10 of the architecture master. The integrated TCM system implements the message-relative packet interface and SEND. The cached starter runs the legacy frame-relative ISA. [Architecture master](Architecture_Master.pdf)
 
 ## Single source and compatibility
 
@@ -85,6 +85,8 @@ Chunk 4 implements this handshake on the version 1 core and checks it with a syn
 - Hardware supplies trigger sequence, epoch, symbol, timestamp, and ticket ID. Software supplies only staged side/price/quantity. Snapshot all fields on enqueue; advance ticket ID only on success. The duplicate-trigger guard is keyed by epoch plus sequence, and a failed attempt does not consume that identity.
 - Pop does not cancel a command already accepted into the TX queue. Recheck arm/epoch before serializer launch; discard obsolete commands. Define launch as the first accepted beat handed to the downstream frame transmitter; after launch, finish that frame even if disarmed.
 - A response's generation identifies the completed attempt. It remains valid for that attempt even after subsequent context changes; never reinterpret a result as another SEND.
+- The active stock-locate entry supplies inclusive upper bounds for price and quantity. Both fields must be nonzero. The queue tracks the highest successfully enqueued sequence for the active epoch. RX publication is in increasing sequence order, so another SEND at or below that sequence is rejected as a duplicate.
+- In version 1 integration, `tx_valid && tx_ready` consumes the command on its launch edge. The consumer holds `tx_ready` until it can launch. While a command waits, its fields stay stable. Disarm, observed feed fault, session close, or an epoch mismatch withdraws the offer and clears the waiting queue. See the [chunk 9 verification record](chunk9_verification.md).
 
 ## Context, storage, and reset
 
@@ -127,7 +129,7 @@ The integrated TCM system routes the 4 KiB window at `0x40000000` to the MMIO re
 - Telemetry counters are unsigned 64-bit saturating values. Reset clears them. Reading `RX_FRAMES_LO` snapshots all counters at request acceptance and returns its new low half. All other counter reads use the held snapshot, which is initially zero. `RESYNC` preserves the counters and high-water marks.
 - Telemetry high-water counters record maximum occupancy since reset. Filtered messages, malformed frames, overflow, sequence faults, and SEND rejection remain distinct counters.
 
-The single-clock control port accepts staged feed settings while disarmed. Firmware applies them through `RESYNC`. The receive replay uses fixed software strategy limits and the ticket staging registers. TX occupancy, SEND reason, and TX counters read zero until their transmit hardware is connected. Board control-plane transport and system address mapping follow in board integration. See the [chunk 8 verification record](chunk8_verification.md).
+The single-clock control port accepts staged feed settings and per-symbol ticket limits while disarmed. Firmware applies them through `RESYNC`. The integrated send queue supplies TX occupancy, the last SEND reason, successes, rejections, and TX queue high-water. The TX packet count stays at its reset value until the serializer is connected. Board control-plane transport and system address mapping follow in board integration. See the [chunk 9 verification record](chunk9_verification.md).
 
 ## Ticket wire encoding
 

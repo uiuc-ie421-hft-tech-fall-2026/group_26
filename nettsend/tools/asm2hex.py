@@ -5,7 +5,7 @@ Supported: lui, auipc, jal, jalr, beq/bne/blt/bge/bltu/bgeu,
 addi/slti/sltiu/xori/ori/andi/slli/srli/srai,
 add/sub/sll/slt/sltu/xor/srl/sra/or/and,
 lb/lh/lw/lbu/lhu, sb/sh/sw,
-pkt.lb/pkt.lh/pkt.lw/pkt.valid/pkt.len/pkt.pop,
+pkt.lb/pkt.lh/pkt.lw/pkt.valid/pkt.len/pkt.pop, net.send,
 rdcycle/rdcycleh/rdinstret/rdinstreth, fence,
 li (pseudo), j, nop, .word, labels.
 """
@@ -253,6 +253,8 @@ def assemble(text: str) -> bytes:
             f3 = {"sb": 0, "sh": 1, "sw": 2}[op]
             imm, rs1 = parse_mem(parts[2])
             inst = enc_s(imm, reg(parts[1]), rs1, f3, 0x23)
+        elif op == "net.send":
+            inst = enc_i(0, 0, 6, reg(parts[1]), 0x0B)
         elif op.startswith("pkt."):
             f3 = {"pkt.lb": 0, "pkt.lbu": 0, "pkt.lh": 1, "pkt.lhu": 1, "pkt.lw": 2, "pkt.valid": 3, "pkt.len": 4, "pkt.pop": 5}[op]
             if op == "pkt.pop":

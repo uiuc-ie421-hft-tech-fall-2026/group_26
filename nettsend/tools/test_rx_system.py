@@ -19,7 +19,8 @@ OUT = ROOT / "sim/obj_rx_system"
 BASE = 0x40000000
 FIRST = 0x0220F00DFFFFFFFC
 STAGING = (BASE + 0x100, BASE + 0x104, BASE + 0x108)
-SCENARIOS = ("mixed", "gap_resync", "overflow_resync", "checksum")
+SCENARIOS = ("mixed", "gap_resync", "overflow_resync", "checksum", "tx_backlog")
+TX_HOLD = {"gap_resync", "tx_backlog"}
 
 
 def fixtures(name, seed):
@@ -53,6 +54,9 @@ def fixtures(name, seed):
             for _ in range(3):
                 send(frame(FIRST), wait=0, track=False)
             oracle.fault(OVERFLOW)
+        elif name == "tx_backlog":
+            send(frame(FIRST, [add(12, b"S", shares=120 + n, price=99000 + n) for n in range(10)]))
+            send(ethernet(mold(oracle.seq, count=0xFFFF)), wait=2)
         elif round_no == 2:
             # No eligible ticket in the second round, so stale staging is visible.
             send(frame(initial_sequence, [add(12, b"B", shares=1200, price=99200), delete(), add(500, b"S", shares=12)]))
@@ -88,15 +92,15 @@ def elf(mode, nm):
     for segment in read_elf(path)[1]:
         if segment.flags & 1:
             for (word,) in struct.iter_unpack("<I", segment.contents):
-                if validate_encoding(word):
+                if validate_encoding(word, enable_send=True):
                     raise AssertionError(f"{mode}: unsupported instruction {word:#x}")
                 if word & 0x7F == 0x0B:
                     custom.add((word >> 12) & 7)
-    assert custom == ({5} if mode == "load" else {0, 2, 3, 4, 5}), custom
+    assert custom == ({5, 6} if mode == "load" else {0, 2, 3, 4, 5, 6}), custom
     return (*tcm_images(path), symbols)
 
 
-def simulate(directory, program, data, exit_pc, *, replay=None, fault=None):
+def simulate(directory, program, data, exit_pc, *, replay=None, fault=None, hold_tx=False):
     directory.mkdir(parents=True, exist_ok=True)
     write_hex(directory / "itcm.hex", program, 0)
     write_hex(directory / "dtcm.hex", data, 0)
@@ -110,6 +114,8 @@ def simulate(directory, program, data, exit_pc, *, replay=None, fault=None):
     if fault is not None:
         code, pc, address = fault
         args.extend((f"+FAULT={code}", f"+FAULT_PC={pc:08x}", f"+FAULT_ADDRESS={address:08x}"))
+    if hold_tx:
+        args.append("+HOLD_TX")
     proc = subprocess.run([str(OUT / "Vtb_rx_system"), f"+EXIT_PC={exit_pc:08x}", *args],
                           cwd=ROOT, capture_output=True, text=True, timeout=40)
     (directory / "sim.log").write_text(proc.stdout + proc.stderr)
@@ -126,15 +132,15 @@ def joined(low, high):
     return low | high << 32
 
 
-def verify(directory, mode, build, scenario):
+def verify(directory, mode, build, scenario, *, hold_tx):
     inputs, source_bytes, rounds = scenario
     itcm, original, symbols = build
     dtcm = bytearray(original)
     struct.pack_into("<I", dtcm, symbols["replay_rounds"], len(rounds))
-    image, trace, effects = simulate(directory, itcm, dtcm, symbols["_exit"] + DTCM_BASE, replay=inputs)
+    image, trace, effects = simulate(directory, itcm, dtcm, symbols["_exit"] + DTCM_BASE, replay=inputs, hold_tx=hold_tx)
     timestamps = {int(event[1], 16): int(event[2], 16) for event in effects if event[0] == "F"}
     assert set(timestamps) == set(source_bytes)
-    high_water = [int(event[1], 16) for event in effects if event[0] == "H"]
+    high_water = [tuple(int(value, 16) for value in event[1:]) for event in effects if event[0] == "H"]
     assert len(high_water) == len(rounds)
     control = [(kind, int(rest[0], 16)) for kind, *rest in effects if kind in ("A", "C", "D")]
     assert control == [event for arm, *_ in rounds for event in [("C", arm - 1), ("A", arm)]], control
@@ -148,10 +154,12 @@ def verify(directory, mode, build, scenario):
     assert [(trace[order][1] >> 20) for order, _, _ in samples] == [0xC00, 0xC02, 0xC00, 0xC02] * len(rounds)
 
     message_count = 0
+    successful = rejected = held_high_water = 0
     measured = []
     records_seen, expected_packet_events, expected_stores = [], [], []
+    expected_attempts, expected_launches = [], []
     for number, (_, epoch, fault, frame_count, stats, records) in enumerate(rounds):
-        staged_price = staged_qty = 0
+        staged_price = staged_qty = held_commands = 0
         for item in records:
             raw = source_bytes[item.frame]
             offset = item.offset
@@ -159,14 +167,29 @@ def verify(directory, mode, build, scenario):
             shares = struct.unpack_from("!I", raw, offset + 20)[0]
             price = struct.unpack_from("!I", raw, offset + 32)[0]
             proposal = min(shares, 150) if side == ord("S") and shares >= 100 and 0 < price <= 105000 else 0
+            timestamp = timestamps[item.frame]
+            symbol = int.from_bytes(SYMBOLS[item.locate], "little")
+            send_result = send_reason = 0
             if proposal:
                 staged_price, staged_qty = price, proposal
                 expected_stores.extend(zip(STAGING, (0, price, proposal), strict=True))
-            timestamp = timestamps[item.frame]
-            symbol = int.from_bytes(SYMBOLS[item.locate], "little")
-            words = struct.unpack_from("<11I", image, symbols["replay_records"] + 44 * message_count)
+                if item.locate == 500 and price > 104910:
+                    send_reason = 4
+                elif hold_tx and held_commands >= 8:
+                    send_reason = 1
+                else:
+                    send_result = 1
+                    successful += 1
+                    if hold_tx:
+                        held_commands += 1
+                    else:
+                        expected_launches.append((successful, item.seq, item.epoch, symbol, timestamp, 0, price, proposal))
+                rejected += not send_result
+                expected_attempts.append((item.seq, item.epoch, send_result, send_reason))
+            words = struct.unpack_from("<13I", image, symbols["replay_records"] + 52 * message_count)
             actual = (joined(*words[:2]), joined(*words[2:4]), joined(*words[4:6]), *words[6:])
-            expect = (item.seq, timestamp, symbol, (item.locate << 16) | ord("A"), side, shares, price, proposal)
+            expect = (item.seq, timestamp, symbol, (item.locate << 16) | ord("A"), side, shares, price, proposal,
+                      send_result, send_reason)
             assert actual == expect, (directory, actual, expect)
             records_seen.append((actual[0], *actual[2:]))
 
@@ -189,17 +212,24 @@ def verify(directory, mode, build, scenario):
         expected_header = (fault, epoch, 4 if fault else 0, len(records), cycles, instructions, 0, staged_price, staged_qty)
         assert result[:9] == expected_header, (directory, result[:9], expected_header)
         telemetry = tuple(joined(lo, hi) for lo, hi in zip(result[9::2], result[10::2], strict=True))
+        rx_high_water, tx_high_water = high_water[number]
+        if hold_tx:
+            held_high_water = max(held_commands, held_high_water)
+            assert tx_high_water == held_high_water
         expected_telemetry = (
             frame_count, stats["accepted_frames"], stats["invalid_frames"], stats["overflow"],
             stats["messages_filtered"], stats["gaps"] + stats["overlaps"] + stats["session_faults"],
-            message_count, 0, 0, 0, 0, high_water[number], 0,
+            message_count, 0, successful, rejected, 0, rx_high_water, tx_high_water,
         )
         assert telemetry == expected_telemetry, (directory, telemetry, expected_telemetry)
-        measured.append((len(records), cycles, instructions, high_water[number]))
+        measured.append((len(records), cycles, instructions, rx_high_water, tx_high_water))
 
     stores = [(addr, wdata) for _, _, addr, _, mask, _, wdata in trace if mask and addr in STAGING]
     assert stores == expected_stores, (directory, stores, expected_stores)
     assert packet_events == expected_packet_events, (directory, packet_events, expected_packet_events)
+    for event, want in (("S", expected_attempts), ("L", expected_launches)):
+        found = [tuple(int(value, 16) for value in row[1:]) for row in effects if row[0] == event]
+        assert found == want, (directory, event, found, want)
     assert struct.unpack_from("<I", image, symbols["replay_messages"]) == (message_count,)
     return records_seen, measured
 
@@ -271,6 +301,58 @@ def packet_fault_counter():
     print("PASS integrated read-fault counter and empty POP")
 
 
+def send_admission_checks():
+    program = assemble("""lui s0, 0x40000000
+        lui s1, 0xaaab0000
+        li t0, 1
+        sw t0, 0x204(s0)
+        sw t0, 0x200(s0)
+    wait_context:
+        pkt.valid t0
+        beq t0, x0, wait_context
+        li t0, 104000
+        sw t0, 0x104(s0)
+        li t0, 120
+        sw t0, 0x108(s0)
+        net.send t1
+        lw t2, 0x01c(s0)
+        sw t1, 0(s1)
+        sw t2, 4(s1)
+        net.send t1
+        lw t2, 0x01c(s0)
+        sw t1, 8(s1)
+        sw t2, 12(s1)
+        pkt.lw t0, 34(x0)
+        net.send t1
+        lw t2, 0x01c(s0)
+        sw t1, 16(s1)
+        sw t2, 20(s1)
+        pkt.pop
+        sw x0, 0x200(s0)
+        net.send t1
+        lw t2, 0x01c(s0)
+        sw t1, 24(s1)
+        sw t2, 28(s1)
+        lw t2, 0x030(s0)
+        sw t2, 32(s1)
+        lw t0, 0x300(s0)
+        lw t2, 0x340(s0)
+        lw t3, 0x348(s0)
+        sw t2, 36(s1)
+        sw t3, 40(s1)
+        li a0, 0
+        j .
+        """)
+    raw = frame(FIRST, [add(12)])
+    replay = [f"1 {FIRST:x} 1 {len(raw):x} 0 0 0 " + " ".join(f"{b:02x}" for b in raw)]
+    image, _, effects = simulate(OUT / "send_admission", program.ljust(ITCM_BYTES, b"\0"),
+        bytes(DTCM_BYTES), RESET_PC + len(program) - 4, replay=replay, hold_tx=True)
+    assert struct.unpack_from("<11I", image) == (1, 0, 0, 5, 0, 3, 0, 2, 0, 1, 3), effects
+    observed = [tuple(int(value, 16) for value in event[-2:]) for event in effects if event[0] == "S"]
+    assert observed == [(1, 0), (0, 5), (0, 3), (0, 2)] and not any(row[0] == "L" for row in effects)
+    print("PASS integrated SEND duplicate, sticky read fault and explicit disarm")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--nm", default="llvm-nm")
@@ -280,12 +362,14 @@ def main():
     reports = []
     cpu_fault_cases()
     packet_fault_counter()
+    send_admission_checks()
     for scenario in SCENARIOS:
         for seed in args.seeds:
             shared = fixtures(scenario, seed)
             records = []
             for mode, build in builds.items():
-                output, measurements = verify(OUT / scenario / str(seed) / mode, mode, build, shared)
+                output, measurements = verify(OUT / scenario / str(seed) / mode, mode, build, shared,
+                                              hold_tx=scenario in TX_HOLD)
                 records.append(output)
                 for round_index, stats in enumerate(measurements, start=1):
                     reports.append((scenario, seed, mode, round_index, *stats))
@@ -293,7 +377,8 @@ def main():
             assert records[0] == records[1], (scenario, seed)
     with (OUT / "comparison.csv").open("w", newline="") as stream:
         writer = csv.writer(stream)
-        writer.writerow(("scenario", "seed", "mode", "round", "messages", "cycles", "instructions", "rx_queue_high_water"))
+        writer.writerow(("scenario", "seed", "mode", "round", "messages", "cycles", "instructions",
+                         "rx_queue_high_water", "tx_queue_high_water"))
         writer.writerows(reports)
     print(f"PASS receive system: {len(SCENARIOS) * len(args.seeds) * len(builds)} complete ELF runs")
 

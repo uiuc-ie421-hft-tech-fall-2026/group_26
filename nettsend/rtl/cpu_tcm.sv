@@ -6,7 +6,8 @@ import nettsend_v1_pkg::*;
     parameter string ITCM_INIT_FILE = "",
     parameter string DTCM_INIT_FILE = "",
     parameter bit PACKET_V1 = 0,
-    parameter bit EXTERNAL_MMIO = 0
+    parameter bit EXTERNAL_MMIO = 0,
+    parameter bit ENABLE_SEND = 0
 ) (
     input  logic clk, rst,
     input  logic pkt_valid,
@@ -26,6 +27,13 @@ import nettsend_v1_pkg::*;
     input pkt_response_t pkt_rsp,
     output pkt_fault_t pkt_read_fault,
     output logic [31:0] pkt_status,
+    input ticket_staging_t ticket_staging,
+    output logic send_valid,
+    input logic send_ready,
+    output send_request_t send_req,
+    input logic send_rsp_valid,
+    output logic send_rsp_ready,
+    input send_response_t send_rsp,
     output logic [31:0] mmio_addr, mmio_wdata,
     output logic [3:0] mmio_rmask, mmio_wmask,
     input logic [31:0] mmio_rdata,
@@ -43,7 +51,7 @@ import nettsend_v1_pkg::*;
     logic [31:0] dtcm_rdata;
     logic dtcm_resp, dtcm_error, mmio_select;
 
-    cpu_pipeline #(.PACKET_V1(PACKET_V1), .EXTERNAL_MMIO(EXTERNAL_MMIO)) cpu_pipeline_i (.*);
+    cpu_pipeline #(.PACKET_V1(PACKET_V1), .EXTERNAL_MMIO(EXTERNAL_MMIO), .ENABLE_SEND(ENABLE_SEND)) cpu_pipeline_i (.*);
 
     assign mmio_select = EXTERNAL_MMIO && (dmem_addr - NETTSEND_MMIO_BASE) < NETTSEND_MMIO_SIZE;
     assign mmio_addr = dmem_addr;

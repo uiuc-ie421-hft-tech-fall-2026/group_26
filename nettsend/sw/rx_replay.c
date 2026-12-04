@@ -18,6 +18,7 @@ typedef struct {
     uint32_t timestamp_lo, timestamp_hi;
     uint32_t symbol_lo, symbol_hi;
     uint32_t type_locate, side, shares, price, staged_quantity;
+    uint32_t send_result, send_reason;
 } ReplayMessage;
 
 typedef struct {
@@ -79,12 +80,16 @@ static int consume_message(void)
     if ((status & NETTSEND_STATUS_READ_FAULT) || (side != 'B' && side != 'S'))
         return 1;
     record->staged_quantity = 0;
+    record->send_result = 0;
+    record->send_reason = 0;
     if ((status & NETTSEND_STATUS_ARMED) && side == 'S' && shares >= 100 && price > 0 && price <= 105000) {
         uint32_t quantity = shares < 150 ? shares : 150;
         reg_write(NETTSEND_REG_TICKET_SIDE, NETTSEND_SIDE_BUY);
         reg_write(NETTSEND_REG_TICKET_PRICE, price);
         reg_write(NETTSEND_REG_TICKET_QUANTITY, quantity);
         record->staged_quantity = quantity;
+        record->send_result = net_send();
+        record->send_reason = reg_read(NETTSEND_REG_SEND_REASON);
     }
     pkt_pop();
     replay_messages++;

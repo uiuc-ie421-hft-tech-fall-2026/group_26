@@ -23,6 +23,9 @@ module tb_rx_system;
     logic [63:0] expected_sequence;
     logic [15:0] occupancy;
     ticket_staging_t ticket_staging;
+    ticket_command_t tx_command;
+    logic tx_valid, tx_ready;
+    logic [15:0] tx_occupancy;
     logic halted;
     logic [2:0] fault_code;
     logic [31:0] fault_pc, fault_inst, fault_value;
@@ -31,15 +34,24 @@ module tb_rx_system;
     core_events_t events;
 
     int effect_fd, trace_fd;
-    logic [15:0] observed_high_water;
+    int queue_accepts, retired_tickets;
+    bit hold_tx;
+    logic [15:0] observed_high_water, observed_tx_high_water;
     logic [7:0] frame_bytes[NETTSEND_MAX_FRAME_BYTES + 4];
     nettsend_rx_system #(.DATA_BYTES(DATA_BYTES), .SYMBOL_COUNT(SYMBOL_COUNT)) dut (.*);
     core_checker core_monitor (.*);
+    assign tx_ready = !rst && (hold_tx ? !dut.tx_permitted : timestamp[2:0] == 0);
 
     always @(posedge clk) begin
-        if (rst) observed_high_water = 0;
+        if (rst) begin
+            observed_high_water = 0;
+            observed_tx_high_water = 0;
+            queue_accepts = 0;
+            retired_tickets = 0;
+        end
         else begin
             if (occupancy > observed_high_water) observed_high_water = occupancy;
+            if (tx_occupancy > observed_tx_high_water) observed_tx_high_water = tx_occupancy;
             if (dut.pkt_req_valid && dut.pkt_req_ready)
                 $fwrite(effect_fd, "R %h %h %h %h\n", dut.pkt_context.descriptor.feed_sequence,
                         dut.pkt_context.descriptor.epoch, dut.pkt_req.offset, dut.pkt_req.width);
@@ -48,11 +60,24 @@ module tb_rx_system;
             if (dut.apply_config) $fwrite(effect_fd, "C %h\n", epoch);
             if (dut.arm) $fwrite(effect_fd, "A %h\n", epoch);
             if (dut.disarm) $fwrite(effect_fd, "D %h\n", epoch);
+            if (dut.transmitter.enqueue) queue_accepts++;
+            if (dut.send_rsp_valid && dut.send_rsp_ready) begin
+                if (events.ticket_enqueue != dut.send_rsp.success) $fatal(1, "SEND response and core event disagreed");
+                $fwrite(effect_fd, "S %h %h %h %h\n", dut.pkt_context.descriptor.feed_sequence,
+                        dut.pkt_context.descriptor.epoch, dut.send_rsp.success, dut.send_rsp.reason);
+            end
+            if (tx_valid && tx_ready) begin
+                if (!dut.tx_permitted || tx_command.epoch != epoch) $fatal(1, "invalid TX launch");
+                $fwrite(effect_fd, "L %h %h %h %h %h %h %h %h\n", tx_command.ticket_id, tx_command.trigger_sequence,
+                        tx_command.epoch, tx_command.symbol, tx_command.ingress_timestamp, tx_command.staging.side,
+                        tx_command.staging.price, tx_command.staging.quantity);
+            end
             if (trace.valid) begin
+                if (trace.ticket_enqueue) retired_tickets++;
                 $fwrite(trace_fd, "%0d %h %h %h %h %h %h %h\n", trace.order, trace.pc, trace.inst,
                         trace.mem_addr, trace.mem_rmask, trace.mem_wmask, trace.mem_read_data, trace.mem_write_data);
                 if (trace.mem_rmask == 4'hf && trace.mem_addr == NETTSEND_MMIO_BASE + NETTSEND_REG_TELEM_RX_FRAMES_LO)
-                    $fwrite(effect_fd, "H %h\n", observed_high_water);
+                    $fwrite(effect_fd, "H %h %h\n", observed_high_water, observed_tx_high_water);
             end
         end
     end
@@ -120,6 +145,7 @@ module tb_rx_system;
         s_valid = 0;
         config_valid = 0;
         finished = 0;
+        hold_tx = $test$plusargs("HOLD_TX");
         if (!$value$plusargs("ITCM=%s", itcm_path) || !$value$plusargs("DTCM=%s", dtcm_path) ||
             !$value$plusargs("DUMP=%s", dump_path) || !$value$plusargs("TRACE=%s", trace_path) ||
             !$value$plusargs("EFFECTS=%s", effect_path) || !$value$plusargs("EXIT_PC=%h", exit_pc))
@@ -139,8 +165,10 @@ module tb_rx_system;
         config_data = '{source_ip: 32'hc000_020a, destination_ip: 32'hef01_0203,
             source_port: 16'd16000, destination_port: 16'd17000, session: 80'h4e45545453454e443031,
             first_sequence: 64'h0220_f00d_ffff_fffc};
-        config_symbols[0] = '{enabled: 1'b1, locate: 16'd12, symbol: 64'h2020204148504c41};
-        config_symbols[1] = '{enabled: 1'b1, locate: 16'd500, symbol: 64'h2020202041544542};
+        config_symbols[0] = '{enabled: 1'b1, locate: 16'd12, symbol: 64'h2020204148504c41,
+                              max_ticket_price: 32'd105000, max_ticket_quantity: 32'd150};
+        config_symbols[1] = '{enabled: 1'b1, locate: 16'd500, symbol: 64'h2020202041544542,
+                              max_ticket_price: 32'd104910, max_ticket_quantity: 32'd150};
         config_symbols[2] = '0;
         repeat (3) @(negedge clk);
         rst = 0;
@@ -171,7 +199,7 @@ module tb_rx_system;
                     $fatal(1, "unexpected firmware exit status %h", dut.cpu.cpu_pipeline_i.regfile.data[10]);
                 // Allow the monitor to observe the exit retirement.
                 @(negedge clk);
-                if (replay_requested && (occupancy != 0 || armed || rx_busy || dut.pkt_context.valid))
+                if (replay_requested && (occupancy != 0 || tx_occupancy != 0 || armed || rx_busy || dut.pkt_context.valid))
                     $fatal(1, "receive work escaped the replay");
                 $display("PASS system ELF exit pc=%h cycles=%0d retired=%0d", exit_pc, cycle_count, instret_count);
                 finished = 1;
@@ -179,6 +207,7 @@ module tb_rx_system;
             end
         end
         if (!finished) $fatal(1, "timeout waiting for system result");
+        if (queue_accepts != retired_tickets) $fatal(1, "queue accepted commands without matching SEND retirement");
         $fclose(trace_fd);
         $fclose(effect_fd);
         $writememh(dump_path, dut.cpu.dtcm.words);

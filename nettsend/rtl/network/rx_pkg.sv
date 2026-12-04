@@ -30,6 +30,7 @@ package rx_pkg;
         logic [15:0] locate;
         // Symbol byte i occupies bits 8*i +: 8, as in the v1 descriptor.
         logic [63:0] symbol;
+        logic [31:0] max_ticket_price, max_ticket_quantity;
     } feed_symbol_t;
 
     typedef struct packed {

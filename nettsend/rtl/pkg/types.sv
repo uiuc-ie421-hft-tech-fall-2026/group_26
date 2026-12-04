@@ -216,6 +216,7 @@ typedef struct packed {
     logic [31:0] mem_eff_addr; // unaligned effective address for load extract
     logic pkt_read;
     logic pkt_pop;
+    logic ticket_enqueue;
     logic [31:0] pkt_offset;
 } ex_mem_stage_reg_t;
 
@@ -243,6 +244,7 @@ typedef struct packed {
     logic [31:0] mem_eff_addr;
     logic pkt_read;
     logic pkt_pop;
+    logic ticket_enqueue;
     logic [31:0] pkt_offset;
 } mem_wb_stage_reg_t;
 
@@ -271,7 +273,7 @@ typedef struct packed {
     logic csr_sample;
     logic [63:0] csr_order;
     logic [11:0] csr_address;
-    logic ticket_enqueue; // Tied low until the transmit unit exists.
+    logic ticket_enqueue;
 } core_events_t;
 
 endpackage

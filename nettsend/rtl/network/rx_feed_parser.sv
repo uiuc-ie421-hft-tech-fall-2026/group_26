@@ -15,7 +15,7 @@ module rx_feed_parser
     input captured_frame_t frame,
     input logic capture_busy,
     input logic [31:0] capture_fault,
-    input logic owner_exhausted,
+    input logic owner_exhausted, ticket_id_exhausted,
 
     input logic cfg_valid,
     output logic cfg_ready,
@@ -23,7 +23,7 @@ module rx_feed_parser
     input feed_symbol_t cfg_symbols [SYMBOL_COUNT],
     input logic arm, disarm,
     output logic configured, armed, session_closed,
-    output logic rx_busy,
+    output logic rx_busy, tx_permitted,
     output logic [31:0] epoch, feed_fault,
     output logic [63:0] expected_sequence,
     output feed_stats_t feed_stats,
@@ -121,12 +121,16 @@ module rx_feed_parser
     assign frame_ready = !rst && state == IDLE;
     assign rx_busy = !rst && (state != IDLE || frame_valid || capture_busy);
     assign quiescent = state == IDLE && !frame_valid && !capture_busy && occupancy == 0;
-    assign stop = feed_fault != 0 || capture_fault != 0 || owner_exhausted;
-    assign cfg_ready = !rst && !armed && quiescent && !owner_exhausted && capture_fault == 0 && !(&epoch);
+    assign stop = feed_fault != 0 || capture_fault != 0 || owner_exhausted || ticket_id_exhausted;
+    assign cfg_ready = !rst && !armed && quiescent && !owner_exhausted && !ticket_id_exhausted &&
+                       capture_fault == 0 && !(&epoch);
     assign configured_now = cfg_valid && cfg_ready;
     assign faults = local_fault | capture_fault |
-                    ((owner_exhausted || (cfg_valid && !armed && quiescent && (&epoch))) ?
+                    ((owner_exhausted || ticket_id_exhausted || (cfg_valid && !armed && quiescent && (&epoch))) ?
                         NETTSEND_FEED_FAULT_GENERATION_EXHAUSTED : 32'd0);
+    // Suppress a launch on the very edge that records an integrity fault or a close.
+    assign tx_permitted = !rst && armed && !stop && faults == 0 && !disarm &&
+                          !(clean_discard && disposition == END_SESSION);
 
     assign frame_read_valid = !rst && state == READ_BEAT;
     assign frame_rsp_ready = !rst && state == READ_RESPONSE;

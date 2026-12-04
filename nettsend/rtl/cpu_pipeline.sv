@@ -5,7 +5,8 @@ import nettsend_v1_pkg::*;
     parameter logic [63:0] CYCLE_RESET_VALUE = 64'd0,
     parameter logic [63:0] INSTRET_RESET_VALUE = 64'd0,
     parameter bit PACKET_V1 = 0,
-    parameter bit EXTERNAL_MMIO = 0
+    parameter bit EXTERNAL_MMIO = 0,
+    parameter bit ENABLE_SEND = 0
 ) (
     input   logic           clk,
     input   logic           rst,
@@ -42,6 +43,13 @@ import nettsend_v1_pkg::*;
     input   pkt_response_t  pkt_rsp,
     output  pkt_fault_t     pkt_read_fault,
     output  logic [31:0]    pkt_status,
+    input   ticket_staging_t ticket_staging,
+    output  logic          send_valid,
+    input   logic          send_ready,
+    output  send_request_t send_req,
+    input   logic          send_rsp_valid,
+    output  logic          send_rsp_ready,
+    input   send_response_t send_rsp,
 
     output  logic           halted,
     output  logic   [2:0]   fault_code,
@@ -126,6 +134,7 @@ import nettsend_v1_pkg::*;
     logic release_ex, release_wait, release_pending, release_occupied;
     logic release_mismatch, release_accept, release_offer_empty;
     release_request_t held_release;
+    logic send_ex, send_wait, send_complete, send_bad_response;
 
     assign release_ex = PACKET_V1 && id_ex_reg.valid &&
                         id_ex_reg.inst[6:0] == op_b_pkt && id_ex_reg.funct3 == pkt_f3_pop &&
@@ -144,8 +153,7 @@ import nettsend_v1_pkg::*;
     assign release_accept = pkt_release_valid && pkt_release_ready;
     assign release_wait = release_ex && !release_accept && !release_mismatch;
 
-    // A serialized side effect owns EX until its completion. SEND can use the
-    // same older-work drain and hold EX until its enqueue result arrives.
+    // A serialized side effect owns EX until its completion.
     always_ff @(posedge clk) begin
         if (rst) begin
             release_pending <= 0;
@@ -159,6 +167,49 @@ import nettsend_v1_pkg::*;
             release_occupied <= pkt_context.valid;
             held_release.context_generation <= pkt_context.context_generation;
         end
+    end
+
+    assign send_ex = PACKET_V1 && ENABLE_SEND && id_ex_reg.valid &&
+                     id_ex_reg.inst[6:0] == op_b_pkt && id_ex_reg.funct3 == NETTSEND_NET_SEND &&
+                     id_ex_reg.fault == NETTSEND_CORE_OK;
+    assign send_complete = send_rsp_valid && send_rsp_ready;
+    assign send_wait = send_ex && !send_complete;
+    assign send_bad_response = send_complete &&
+        (send_rsp.context_generation != send_req.context_generation ||
+         send_rsp.reason > NETTSEND_SEND_DUPLICATE || send_rsp.success != (send_rsp.reason == NETTSEND_SEND_OK));
+
+    if (PACKET_V1 && ENABLE_SEND) begin : gen_send
+        typedef enum logic [1:0] {IDLE, REQUEST, RESPONSE} send_state_t;
+        send_state_t send_state;
+
+        assign send_valid = !rst && send_state == REQUEST;
+        assign send_rsp_ready = !rst && send_state == RESPONSE;
+
+        always_ff @(posedge clk) begin
+            if (rst) begin
+                send_state <= IDLE;
+                send_req <= '0;
+            end else case (send_state)
+                IDLE: if (send_ex && !serial_wait && !mem_fault_now && !halted && !fault_pending) begin
+                    send_req <= '{context_generation: pkt_context.context_generation, staging: ticket_staging};
+                    send_state <= REQUEST;
+                end
+                REQUEST: if (send_ready) send_state <= RESPONSE;
+                RESPONSE: if (send_rsp_valid) send_state <= IDLE;
+                default: send_state <= IDLE;
+            endcase
+        end
+
+`ifndef SYNTHESIS
+        assert property (@(posedge clk) disable iff (rst) send_valid && !send_ready |=> send_valid && $stable(send_req))
+            else $fatal(1, "SEND request changed under backpressure");
+        assert property (@(posedge clk) disable iff (rst) (send_valid || send_rsp_ready) |-> send_ex && !serial_wait)
+            else $fatal(1, "SEND escaped its serialized execute instruction");
+`endif
+    end else begin : gen_no_send
+        assign send_valid = 0;
+        assign send_rsp_ready = 0;
+        assign send_req = '0;
     end
 
     assign memory_op = ex_mem_reg.valid && (ex_mem_reg.mem_read || ex_mem_reg.mem_write);
@@ -269,7 +320,7 @@ import nettsend_v1_pkg::*;
     // Counter reads/FENCE see all older architectural completions. MEM/WB still drain.
     assign serial_wait = id_ex_reg.valid && id_ex_reg.serializing &&
                          (ex_mem_reg.valid || mem_wb_reg.valid);
-    assign ex_hold = mem_busy || serial_wait || packet_wait || release_wait;
+    assign ex_hold = mem_busy || serial_wait || packet_wait || release_wait || send_wait;
     assign ex_candidate = !rst && !fault_pending && !halted && id_ex_reg.valid && !ex_hold;
     assign ex_fault_now = ex_candidate && (ex_fault != NETTSEND_CORE_OK) && !mem_fault_now;
     assign fault_event = mem_fault_now || ex_fault_now;
@@ -605,7 +656,8 @@ import nettsend_v1_pkg::*;
             op_b_pkt: begin
                 uses_rs1_id = (funct3 <= 2);
                 serializing_id = PACKET_V1 && funct3 inside {NETTSEND_PKT_POP, NETTSEND_NET_SEND};
-                if (funct3 > 5 || (funct3 >= 3 && (rs1_s != 0 || i_imm != 0)) ||
+                if (funct3 > (PACKET_V1 && ENABLE_SEND ? NETTSEND_NET_SEND : NETTSEND_PKT_POP) ||
+                    (funct3 >= 3 && (rs1_s != 0 || i_imm != 0)) ||
                     (funct3 == 5 && if_id_reg.inst[11:7] != 0))
                     fault_id = NETTSEND_CORE_ILLEGAL_INSTRUCTION;
             end
@@ -810,6 +862,7 @@ import nettsend_v1_pkg::*;
         ex_mem_reg_next.mem_rdata = '0;
         ex_mem_reg_next.pkt_read = events.pkt_read;
         ex_mem_reg_next.pkt_pop = events.pkt_pop;
+        ex_mem_reg_next.ticket_enqueue = events.ticket_enqueue;
         ex_mem_reg_next.pkt_offset = PACKET_V1 ? packet_offset : pkt_addr_full;
 
 
@@ -840,6 +893,7 @@ import nettsend_v1_pkg::*;
                     ex_mem_reg_next.regfile_we = 1'b0;
                     ex_mem_reg_next.rd = 5'd0;
                 end
+                NETTSEND_NET_SEND: ex_mem_reg_next.alu_result = {31'd0, send_rsp.success};
                 default: ex_mem_reg_next.alu_result = 32'd0;
             endcase
         end
@@ -898,6 +952,7 @@ import nettsend_v1_pkg::*;
         mem_wb_reg_next.mem_rdata  = mem_read_data;
         mem_wb_reg_next.pkt_read = ex_mem_reg.pkt_read;
         mem_wb_reg_next.pkt_pop = ex_mem_reg.pkt_pop;
+        mem_wb_reg_next.ticket_enqueue = ex_mem_reg.ticket_enqueue;
         mem_wb_reg_next.pkt_offset = ex_mem_reg.pkt_offset;
     end
 
@@ -941,6 +996,9 @@ import nettsend_v1_pkg::*;
             if (release_ex && release_mismatch) begin
                 ex_fault = NETTSEND_CORE_INTERNAL;
                 ex_fault_value = pkt_release.context_generation[31:0];
+            end else if (send_ex && send_bad_response) begin
+                ex_fault = NETTSEND_CORE_INTERNAL;
+                ex_fault_value = send_rsp.context_generation[31:0];
             end else if (packet_ex && !view_read && packet_done && packet_stale) begin
                 ex_fault = NETTSEND_CORE_INTERNAL;
                 ex_fault_value = packet_offset;
@@ -986,6 +1044,7 @@ import nettsend_v1_pkg::*;
         events.pkt_read = ex_fire && id_ex_reg.inst[6:0] == op_b_pkt && id_ex_reg.funct3 <= 2;
         events.pkt_read_fault = packet_consume && packet_fault != NETTSEND_READ_OK;
         events.pkt_pop = PACKET_V1 ? release_accept : pkt_pop;
+        events.ticket_enqueue = ex_fire && send_ex && send_complete && send_rsp.success;
         events.pkt_order = id_ex_reg.order;
         events.csr_sample = ex_fire && id_ex_reg.csr_read;
         events.csr_order = id_ex_reg.order;
@@ -1007,6 +1066,7 @@ import nettsend_v1_pkg::*;
         trace.mem_read_data = mem_wb_reg.mem_read ? real_load_data : 32'd0;
         trace.pkt_read = commit && mem_wb_reg.pkt_read;
         trace.pkt_pop = commit && mem_wb_reg.pkt_pop;
+        trace.ticket_enqueue = commit && mem_wb_reg.ticket_enqueue;
         trace.pkt_offset = mem_wb_reg.pkt_offset;
     end
 

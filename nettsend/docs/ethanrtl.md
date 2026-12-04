@@ -288,6 +288,12 @@ Touch/add: `rtl/network/tx_command_queue.sv`, enqueue gate, MMIO staging, CPU SE
 
 **Done when:** queue-full, held SEND, staging overwrite, duplicate events, branches/stalls, disarm, epoch change, and reset produce the expected number of unique immutable commands.
 
+- [x] Serialize `NET.SEND` behind older work. Return a single result and suppress attempts from flushed or faulting instructions.
+- [x] Snapshot the trusted descriptor fields and software staging into an eight-entry queue. Advance the ticket ID only on success.
+- [x] Enforce generation, epoch, read-fault, per-symbol limit, duplicate, and capacity checks with the documented reason priority.
+- [x] Flush waiting commands on disarm, end-of-session, or integrity invalidation. Recheck epoch and arm state at the serializer launch boundary.
+- [x] Connect SEND reason, TX occupancy, and snapshot counters to MMIO. Verify both complete firmware builds, including a full queue and recovery. See the [chunk 9 verification record](chunk9_verification.md).
+
 ## Chunk 10 - Serialize tickets into complete UDP packets
 
 Depends on: chunk 9.
@@ -350,7 +356,7 @@ Existing cache commands are listed in the cache report. The table tracks additio
 | `test-rx` | Implemented in chunks 6–7 | Stream capture, protocol validation, sequence accounting, and descriptor publication. |
 | `test-rx-feed` | Implemented in chunk 7 | Complete frame replay through capture, validation, admission, and the CPU packet port. |
 | `test-rx-system` | Implemented in chunk 8 | Full CPU and MMIO integration, both real-feed firmware builds, telemetry, and fault recovery. |
-| `test-tx` | Chunks 9-10 | SEND semantics, immutable commands, checksums and serialized packet contents. |
+| `test-tx` | Implemented in chunk 9 | Serialized SEND, admission priority, immutable queue contents, and invalidation before launch. |
 | `test-e2e` | Chunk 11 | Runtime replay through CPU to independently checked output packets. |
 | `bench-replay` | Chunk 11 | Reproducible latency distributions, load sweeps, drops and queue occupancy. |
 
@@ -367,5 +373,6 @@ Keep targeted tests fast and run the affected complete executable regression at 
 - [x] Chunk 6: capture bounded receive frames into owned slots and hand them off for validation.
 - [x] Chunk 7: validate the configured market-data feed, track sequence and integrity, and publish admitted ITCH descriptors.
 - [x] Chunk 8: connect the CPU and MMIO to the receive path and pass the G2 simulation gate with both firmware builds.
+- [x] Chunk 9: implement SEND admission, immutable TX command storage, and the guarded launch interface.
 
-Chunk 9 connects ticket staging to the SEND enqueue gate. Use the measured handler and implemented timing to choose later optimizations.
+Chunk 10 turns eligible queued commands into Ethernet/IPv4/UDP packets. Use the measured handler and implemented timing to choose later optimizations.

@@ -89,6 +89,8 @@ module tb_top;
         .pkt_req_valid(), .pkt_req_ready(1'b0), .pkt_req(),
         .pkt_rsp_valid(1'b0), .pkt_rsp_ready(), .pkt_rsp('0),
         .pkt_read_fault(), .pkt_status(),
+        .ticket_staging('0), .send_valid(), .send_ready(1'b0), .send_req(),
+        .send_rsp_valid(1'b0), .send_rsp_ready(), .send_rsp('0),
         .halted(), .fault_code(), .fault_pc(), .fault_inst(), .fault_value(),
         .cycle_count(), .instret_count(), .trace(), .events()
     );

@@ -118,7 +118,7 @@ static inline uint32_t pkt_status_word(void)
 }
 
 #ifdef NETTSEND_ENABLE_SEND
-// Enable once the version 1 core has the SEND queue connected.
+// Available on version 1 systems with a connected SEND queue.
 static inline uint32_t net_send(void)
 {
     uint32_t accepted;

@@ -1,5 +1,5 @@
 // Synthetic descriptor replay, synchronous TCM, and programmable stalls.
-module tb_pkt_v1;
+module tb_pkt_v1 #(parameter bit ENABLE_SEND = 0);
     import rv32i_types::*;
     import nettsend_v1_pkg::*;
     logic clk = 0, rst = 1;
@@ -20,6 +20,13 @@ module tb_pkt_v1;
     logic [63:0] cycle_count, instret_count;
     core_trace_t trace;
     core_events_t events;
+    ticket_staging_t ticket_staging;
+    send_request_t send_req;
+    send_response_t send_rsp;
+    logic send_valid, send_ready, send_rsp_valid, send_rsp_ready;
+    logic wrong_path_send_fetched;
+    int send_fd;
+    bit stale_send;
 
     localparam int SLOT_BYTES = 2048;
     localparam int MAX_MESSAGES = 16;
@@ -71,11 +78,14 @@ module tb_pkt_v1;
             data_delay <= stall_cycles(32'(delay_seed), 5);
             head <= 0;
             wrong_path_pop_fetched <= 0;
+            wrong_path_send_fetched <= 0;
             release_delay <= delay_seed == 0 ? 0 : 2 + stall_cycles(32'(delay_seed), 5);
         end else begin
             if (imem_resp) begin
                 if (imem_addr == NETTSEND_RESET_PC + 4 && imem_rdata == 32'h0000500b)
                     wrong_path_pop_fetched <= 1;
+                if (imem_addr == NETTSEND_RESET_PC + 4 && imem_rdata[14:12] == 6 && imem_rdata[6:0] == 7'h0b)
+                    wrong_path_send_fetched <= 1;
                 fetch_rng <= advance_rng(fetch_rng);
                 fetch_delay <= stall_cycles(fetch_rng, 11);
             end else if (fetch_delay != 0 && |imem_rmask) begin
@@ -113,10 +123,53 @@ module tb_pkt_v1;
         .wmask(data_delay == 0 ? dmem_wmask : 4'd0), .wdata(dmem_wdata), .rdata(dmem_rdata),
         .resp(dmem_resp), .error(dmem_error)
     );
-    cpu_pipeline #(.PACKET_V1(1)) dut (
+    cpu_pipeline #(.PACKET_V1(1), .ENABLE_SEND(ENABLE_SEND)) dut (
         .pkt_valid(1'b0), .pkt_len(16'd0), .pkt_pop(pkt_pop), .pkt_addr(), .pkt_rdata(32'd0), .*
     );
     core_checker checker_i (.*);
+
+    if (ENABLE_SEND) begin : delayed_send
+        int ready_in, reply_in, attempts;
+        bit pending;
+        assign ticket_staging = '{side: NETTSEND_SIDE_BUY, quantity: 32'd19, price: dtcm.words[0]};
+        assign send_ready = !rst && !pending && ready_in == 0;
+        assign send_rsp_valid = !rst && pending && reply_in == 0;
+
+        always @(posedge clk) begin
+            if (rst) begin
+                ready_in <= 3 + stall_cycles(32'(delay_seed), 7);
+                reply_in <= 0;
+                attempts <= 0;
+                pending <= 0;
+                send_rsp <= '0;
+            end else begin
+                if (send_valid && ready_in != 0) ready_in <= ready_in - 1;
+                if (send_valid && send_ready) begin
+                    if (dut.ex_mem_reg.valid || dut.mem_wb_reg.valid || send_req.staging != ticket_staging)
+                        $fatal(1, "SEND overtook older work or used stale ticket staging");
+                    if (send_fd != 0)
+                        $fwrite(send_fd, "%h %0d %0d %0d\n", send_req.context_generation, send_req.staging.price,
+                                dut.id_ex_reg.order, !attempts[0]);
+                    attempts <= attempts + 1;
+                    pending <= 1;
+                    reply_in <= 5 + stall_cycles(32'(delay_seed), 11);
+                    send_rsp <= '{context_generation: send_req.context_generation ^ (stale_send ? 64'h0000000100000001 : 64'd0),
+                                  success: !attempts[0],
+                                  reason: attempts[0] ? NETTSEND_SEND_FULL : NETTSEND_SEND_OK};
+                end
+                if (pending && reply_in != 0) reply_in <= reply_in - 1;
+                if (send_rsp_valid && send_rsp_ready) begin
+                    pending <= 0;
+                    ready_in <= 2 + stall_cycles(32'(delay_seed), 5);
+                end
+            end
+        end
+    end else begin : no_send
+        assign ticket_staging = '0;
+        assign send_ready = 0;
+        assign send_rsp_valid = 0;
+        assign send_rsp = '0;
+    end
 
     logic [7:0] backing [0:SLOT_BYTES*MAX_MESSAGES-1];
     logic [31:0] assembled_data;
@@ -193,7 +246,8 @@ module tb_pkt_v1;
     task automatic reset_core();
         rst = 1;
         #1;
-        if (pkt_req_valid || pkt_rsp_ready || pkt_pop || pkt_release_valid) $fatal(1, "packet handshake escaped reset");
+        if (pkt_req_valid || pkt_rsp_ready || pkt_pop || pkt_release_valid || send_valid || send_rsp_ready)
+            $fatal(1, "packet handshake escaped reset");
         repeat (3) @(negedge clk);
         if (pkt_read_fault != NETTSEND_READ_OK || pkt_rsp_valid || backend_busy)
             $fatal(1, "reset failed to cancel/clear packet state");
@@ -202,7 +256,7 @@ module tb_pkt_v1;
 
     initial begin
         string image, packet, trace_path, requests_path, state_path;
-        string mode, dtcm_path, dump_path, lengths_path, release_path;
+        string mode, dtcm_path, dump_path, lengths_path, release_path, send_path;
         int length, fd, state_fd;
         logic [31:0] exit_pc;
         bit finished, check_exit;
@@ -216,6 +270,7 @@ module tb_pkt_v1;
         void'($value$plusargs("MODE=%s", mode));
         reject = mode == "reject";
         corrupt_generation = mode == "stale_reply";
+        stale_send = mode == "stale_send";
         start_offset = 11;
         void'($value$plusargs("START_OFFSET=%d", start_offset));
         message_count = $test$plusargs("ABSENT") ? 0 : 1;
@@ -236,6 +291,11 @@ module tb_pkt_v1;
             $readmemh(packet, backing, 0, message_count*SLOT_BYTES-1);
         reset_core();
 
+        if (ENABLE_SEND && (mode == "reset_send_req" || mode == "reset_send_rsp")) begin
+            do @(negedge clk);
+            while (mode == "reset_send_req" ? !(send_valid && !send_ready) : !send_rsp_valid);
+            reset_core();
+        end
         if (mode == "reset_req" || mode == "reset_rsp" || mode == "reset_fault" || mode == "reset_release") begin
             if (mode == "reset_req") wait (pkt_req_valid && !pkt_req_ready);
             else if (mode == "reset_rsp") wait (pkt_rsp_valid);
@@ -248,6 +308,10 @@ module tb_pkt_v1;
         request_fd = $fopen(requests_path, "w");
         if (!$value$plusargs("RELEASES=%s", release_path)) $fatal(1, "missing release log");
         release_fd = $fopen(release_path, "w");
+        if ($value$plusargs("SENDS=%s", send_path)) begin
+            send_fd = $fopen(send_path, "w");
+            if (!send_fd) $fatal(1, "could not create SEND log");
+        end
         fd = $fopen(trace_path, "w");
         if (!request_fd || !fd || !release_fd) $fatal(1, "could not create packet test outputs");
         $fwrite(fd, "order,pc,inst,rd,rd_wdata,mem_addr,mem_rmask,mem_wmask,mem_wdata,mem_rdata,pkt_pop\n");
@@ -276,6 +340,9 @@ module tb_pkt_v1;
         if (request_count != rsp_count) $fatal(1, "unconsumed response");
         if ($test$plusargs("CHECK_WRONG_POP") && !wrong_path_pop_fetched)
             $fatal(1, "wrong-path POP never reached the fetch response interface");
+        if ($test$plusargs("CHECK_WRONG_SEND") && !wrong_path_send_fetched)
+            $fatal(1, "wrong-path SEND never reached the fetch response interface");
+        if (send_fd) $fclose(send_fd);
         $fclose(fd);
         $fclose(request_fd);
         request_fd = 0;

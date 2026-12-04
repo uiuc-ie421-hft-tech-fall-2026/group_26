@@ -47,6 +47,8 @@ module tb_owned_workload;
         .frame_rsp_valid(), .frame_rsp_ready(1'b0), .frame_rsp_data(), .frame_rsp_fault(), .*
     );
     cpu_tcm #(.PACKET_V1(1)) cpu (
+        .ticket_staging('0), .send_valid(), .send_ready(1'b0), .send_req(),
+        .send_rsp_valid(1'b0), .send_rsp_ready(), .send_rsp('0),
         .rst(cpu_rst), .pkt_valid(1'b0), .pkt_len(16'd0), .pkt_pop(), .pkt_addr(), .pkt_rdata(32'd0),
         .mmio_addr(), .mmio_wdata(), .mmio_rmask(), .mmio_wmask(),
         .mmio_rdata('0), .mmio_resp(1'b0), .mmio_error(1'b0), .*

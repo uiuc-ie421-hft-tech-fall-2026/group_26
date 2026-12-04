@@ -107,7 +107,7 @@ class CoreFault(RuntimeError):
         super().__init__(f"core fault {code} at {pc:#x}: inst={inst:#x} value={self.value:#x}")
 
 
-def validate_encoding(inst: int) -> int:
+def validate_encoding(inst: int, *, enable_send=False) -> int:
     """Independent executable subset: 0 legal, 1 illegal, 2 unsupported CSR."""
     op, f3, f7 = inst & 127, (inst >> 12) & 7, inst >> 25
     rs1, rd = (inst >> 15) & 31, (inst >> 7) & 31
@@ -126,7 +126,7 @@ def validate_encoding(inst: int) -> int:
     if op == 0x23:
         return 0 if f3 in (0, 1, 2) else 1
     if op == 0x0b:
-        return 1 if f3 > 5 or (f3 >= 3 and (rs1 or inst >> 20)) or (f3 == 5 and rd) else 0
+        return 1 if f3 > (6 if enable_send else 5) or (f3 >= 3 and (rs1 or inst >> 20)) or (f3 == 5 and rd) else 0
     if op == 0x0f:
         return 0 if f3 == 0 and not (inst >> 28 or rs1 or rd) else 1
     if op == 0x73:
@@ -138,7 +138,8 @@ def validate_encoding(inst: int) -> int:
 
 class ISS:
     def __init__(self, mem: Mem, pkt: PacketWindow | None = None, *, csr_events=None,
-                 initial_instret: int = 0, imem_faults=(), dmem_faults=(), packet_v1=False, packet_availability=None) -> None:
+                 initial_instret: int = 0, imem_faults=(), dmem_faults=(), packet_v1=False,
+                 packet_availability=None, send_results=None) -> None:
         self.mem = mem
         self.pkt = pkt or PacketWindow([])
         self.x = [0] * 32
@@ -151,6 +152,7 @@ class ISS:
 
         self.packet_v1 = packet_v1
         self.packet_availability = packet_availability
+        self.send_results = None if send_results is None else iter(send_results)
         self.packet_read_fault = 0
         self.packet_requests = []
         self.packet_releases = []
@@ -181,7 +183,7 @@ class ISS:
         inst = self.mem.read32(pc)
         if pc in self.imem_faults:
             raise CoreFault(4, pc, 0, pc)
-        fault = validate_encoding(inst)
+        fault = validate_encoding(inst, enable_send=self.packet_v1 and self.send_results is not None)
         if fault:
             raise CoreFault(fault, pc, inst, inst >> 20 if fault == 2 else inst)
         opcode = inst & 0x7F
@@ -411,6 +413,9 @@ class ISS:
                 self.pkt.pop()
                 pkt_pop = 1
                 reg_we = False
+            elif funct3 == 6:  # SEND
+                rd_wdata = int(next(self.send_results))
+                reg_we = True
         else:
             raise RuntimeError(f"unsupported opcode {opcode:#x} at {pc:#x}")
 

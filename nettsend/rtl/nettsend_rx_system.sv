@@ -11,7 +11,9 @@ module nettsend_rx_system
     parameter int DESC_DEPTH = NETTSEND_RX_DESCRIPTOR_DEPTH,
     parameter int SYMBOL_COUNT = 4,
     parameter string ITCM_INIT_FILE = "",
-    parameter string DTCM_INIT_FILE = ""
+    parameter string DTCM_INIT_FILE = "",
+    parameter int TX_DEPTH = NETTSEND_TX_COMMAND_DEPTH,
+    parameter logic [63:0] FIRST_TICKET_ID = 64'd1
 ) (
     input logic clk, rst,
     input logic [63:0] timestamp,
@@ -31,6 +33,10 @@ module nettsend_rx_system
     output logic [63:0] expected_sequence,
     output logic [15:0] occupancy,
     output ticket_staging_t ticket_staging,
+    output logic tx_valid,
+    input logic tx_ready,
+    output ticket_command_t tx_command,
+    output logic [15:0] tx_occupancy,
     output logic halted,
     output logic [2:0] fault_code,
     output logic [31:0] fault_pc, fault_inst, fault_value,
@@ -48,22 +54,31 @@ module nettsend_rx_system
     rx_stats_t capture_stats;
     feed_stats_t feed_stats;
     feed_config_t staged_config;
-    feed_symbol_t staged_symbols [SYMBOL_COUNT];
+    feed_symbol_t staged_symbols [SYMBOL_COUNT], active_symbols [SYMBOL_COUNT];
     logic staged_valid, cfg_ready, arm, disarm, apply_config;
     logic [31:0] mmio_addr, mmio_wdata, mmio_rdata;
     logic [3:0] mmio_rmask, mmio_wmask;
     logic mmio_resp, mmio_error;
+    logic send_valid, send_ready, send_rsp_valid, send_rsp_ready, ticket_id_exhausted, tx_permitted;
+    send_request_t send_req;
+    send_response_t send_rsp;
+    send_reason_t send_reason;
+    logic [63:0] send_successes, send_rejections;
 
     assign config_ready = !rst && !armed && !apply_config && !arm;
     always_ff @(posedge clk) begin
         if (rst) begin
             staged_config <= '0;
             foreach (staged_symbols[i]) staged_symbols[i] <= '0;
+            foreach (active_symbols[i]) active_symbols[i] <= '0;
             staged_valid <= 0;
-        end else if (config_valid && config_ready) begin
-            staged_config <= config_data;
-            staged_symbols <= config_symbols;
-            staged_valid <= 1;
+        end else begin
+            if (config_valid && config_ready) begin
+                staged_config <= config_data;
+                staged_symbols <= config_symbols;
+                staged_valid <= 1;
+            end
+            if (apply_config) active_symbols <= staged_symbols;
         end
     end
 
@@ -73,11 +88,12 @@ module nettsend_rx_system
         .release_stale(), .*
     );
     cpu_tcm #(.ITCM_INIT_FILE(ITCM_INIT_FILE), .DTCM_INIT_FILE(DTCM_INIT_FILE),
-              .PACKET_V1(1'b1), .EXTERNAL_MMIO(1'b1)) cpu (
+              .PACKET_V1(1'b1), .EXTERNAL_MMIO(1'b1), .ENABLE_SEND(1'b1)) cpu (
         .pkt_valid(1'b0), .pkt_len('0), .pkt_rdata('0), .pkt_addr(), .pkt_pop(), .pkt_status(), .*
     );
+    tx_command_queue #(.DEPTH(TX_DEPTH), .SYMBOL_COUNT(SYMBOL_COUNT), .FIRST_TICKET_ID(FIRST_TICKET_ID)) transmitter (.*);
     nettsend_mmio registers (
         .occupied_release(pkt_release_valid && pkt_release_ready && pkt_context.valid),
-        .read_fault_event(events.pkt_read_fault), .resync_ready(staged_valid && cfg_ready), .*
+        .read_fault_event(events.pkt_read_fault), .resync_ready(staged_valid && cfg_ready && tx_occupancy == 0), .*
     );
 endmodule

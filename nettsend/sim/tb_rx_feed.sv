@@ -22,6 +22,7 @@ module tb_rx_feed
     logic [31:0] s_status;
     logic cfg_valid = 0, cfg_ready, arm = 0, disarm = 0;
     logic configured, armed, session_closed, rx_busy;
+    logic ticket_id_exhausted = 0, tx_permitted;
     feed_config_t cfg;
     feed_symbol_t cfg_symbols [SYMBOL_COUNT];
     logic [31:0] epoch, feed_fault;
@@ -43,7 +44,7 @@ module tb_rx_feed
     logic [15:0] expected_occupancy;
 
     rx_feed #(.DATA_BYTES(DATA_BYTES), .DESC_DEPTH(DESC_DEPTH), .SYMBOL_COUNT(SYMBOL_COUNT),
-              .EPOCH_RESET(NEAR_EPOCH ? 32'hffff_fffe : 32'd0)) dut (.*);
+        .EPOCH_RESET(NEAR_EPOCH ? 32'hffff_fffe : 32'd0)) dut (.*);
 
     task automatic require(input bit passes, input string description);
         if (!passes)
@@ -184,9 +185,9 @@ module tb_rx_feed
         require($value$plusargs("FIXTURE=%s", path) && $value$plusargs("SEED=%d", seed), "missing replay arguments");
         fixture = $fopen(path, "r");
         require(fixture != 0, "could not open replay");
-        cfg_symbols[0] = '{enabled: 1'b1, locate: 16'd12, symbol: 64'h2020204148504c41};
-        cfg_symbols[1] = '{enabled: 1'b1, locate: 16'd500, symbol: 64'h2020202041544542};
-        cfg_symbols[2] = '{enabled: 1'b0, locate: 16'd999, symbol: 64'h44454c4241534944};
+        cfg_symbols[0] = '{enabled: 1'b1, locate: 16'd12, symbol: 64'h2020204148504c41, default: '0};
+        cfg_symbols[1] = '{enabled: 1'b1, locate: 16'd500, symbol: 64'h2020202041544542, default: '0};
+        cfg_symbols[2] = '{enabled: 1'b0, locate: 16'd999, symbol: 64'h44454c4241534944, default: '0};
         foreach (accept_times[i]) accept_times[i] = 0;
         @(negedge clk);
         while ($fscanf(fixture, "%s", command) == 1) begin
@@ -195,7 +196,12 @@ module tb_rx_feed
                 "R": begin
                     rst = 1;
                     repeat (2) @(negedge clk);
+                    ticket_id_exhausted = 0;
                     rst = 0;
+                end
+                "X": begin
+                    ticket_id_exhausted = 1;
+                    @(negedge clk);
                 end
                 "C": begin
                     require($fscanf(fixture, "%h %h", seq_value, accept) == 2, "bad configuration command");
@@ -237,6 +243,8 @@ module tb_rx_feed
                                       expected_sequence, seq_value, feed_fault, faults_value, epoch, epoch_value,
                                       armed, arm_value, session_closed, closed_value, occupancy, queued));
                     require(feed_stats === expected_stats, $sformatf("feed counters %h expected %h", feed_stats, expected_stats));
+                    require(tx_permitted == (armed && feed_fault == 0 && !session_closed),
+                            "TX permission disagreed with settled receive state");
                     cases_checked++;
                 end
                 "D": begin
