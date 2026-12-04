@@ -16,6 +16,7 @@ module nettsend_mmio
     input logic [15:0] occupancy, tx_occupancy,
     input send_reason_t send_reason,
     input logic [63:0] send_successes, send_rejections,
+    input logic tx_complete,
     input logic configured, armed, session_closed, resync_ready,
     input logic [31:0] epoch, feed_fault,
     input rx_stats_t capture_stats,
@@ -34,6 +35,7 @@ module nettsend_mmio
     logic [TELEM_COUNT-1:0][63:0] live, snapshot;
     logic [TELEM_INDEX_BITS-1:0] telemetry_index;
     logic [63:0] releases, read_faults, high_water, current_high_water, tx_high_water, current_tx_high_water;
+    logic [63:0] tx_packets;
     write_t decoded_write, saved_write;
 
     function automatic logic [63:0] sat_sum(input logic [63:0] left, right);
@@ -56,7 +58,7 @@ module nettsend_mmio
     assign live[(NETTSEND_REG_TELEM_READ_FAULTS_LO - TELEM_BASE)/8] = read_faults;
     assign live[(NETTSEND_REG_TELEM_SEND_SUCCESSES_LO - TELEM_BASE)/8] = send_successes;
     assign live[(NETTSEND_REG_TELEM_SEND_REJECTIONS_LO - TELEM_BASE)/8] = send_rejections;
-    assign live[(NETTSEND_REG_TELEM_TX_PACKETS_LO - TELEM_BASE)/8] = 64'd0;
+    assign live[(NETTSEND_REG_TELEM_TX_PACKETS_LO - TELEM_BASE)/8] = tx_packets;
     assign live[(NETTSEND_REG_TELEM_RX_QUEUE_HIGH_WATER_LO - TELEM_BASE)/8] = current_high_water;
     assign live[(NETTSEND_REG_TELEM_TX_QUEUE_HIGH_WATER_LO - TELEM_BASE)/8] = current_tx_high_water;
 
@@ -155,6 +157,7 @@ module nettsend_mmio
             read_faults <= 0;
             high_water <= 0;
             tx_high_water <= 0;
+            tx_packets <= 0;
         end else begin
             pending <= accept;
             if (accept) begin
@@ -175,6 +178,7 @@ module nettsend_mmio
             if (read_fault_event) read_faults <= add_count(read_faults, 16'd1);
             high_water <= current_high_water;
             tx_high_water <= current_tx_high_water;
+            if (tx_complete) tx_packets <= add_count(tx_packets, 16'd1);
         end
     end
 endmodule

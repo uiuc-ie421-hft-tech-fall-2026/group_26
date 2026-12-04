@@ -13,13 +13,14 @@ from elf2hex import DTCM_BASE, DTCM_BYTES, ITCM_BYTES, RESET_PC, ROOT, read_elf,
 from rv32i_iss import validate_encoding
 from test_elf import ram_bytes
 from test_rx_feed import OVERFLOW, SYMBOLS, Replay, add, delete, ethernet, frame, mold
+from tx_frame_oracle import Ticket, verify_frame
 
 
 OUT = ROOT / "sim/obj_rx_system"
 BASE = 0x40000000
 FIRST = 0x0220F00DFFFFFFFC
 STAGING = (BASE + 0x100, BASE + 0x104, BASE + 0x108)
-SCENARIOS = ("mixed", "gap_resync", "overflow_resync", "checksum", "tx_backlog")
+SCENARIOS = ("mixed", "gap_resync", "overflow_resync", "checksum", "tx_backlog", "tx_inflight_fault")
 TX_HOLD = {"gap_resync", "tx_backlog"}
 
 
@@ -57,6 +58,9 @@ def fixtures(name, seed):
         elif name == "tx_backlog":
             send(frame(FIRST, [add(12, b"S", shares=120 + n, price=99000 + n) for n in range(10)]))
             send(ethernet(mold(oracle.seq, count=0xFFFF)), wait=2)
+        elif name == "tx_inflight_fault":
+            send(frame(FIRST, [add(12, b"S", shares=131, price=104400)]))
+            send(frame(oracle.seq + 1), wait=3)
         elif round_no == 2:
             # No eligible ticket in the second round, so stale staging is visible.
             send(frame(initial_sequence, [add(12, b"B", shares=1200, price=99200), delete(), add(500, b"S", shares=12)]))
@@ -100,7 +104,7 @@ def elf(mode, nm):
     return (*tcm_images(path), symbols)
 
 
-def simulate(directory, program, data, exit_pc, *, replay=None, fault=None, hold_tx=False):
+def simulate(directory, program, data, exit_pc, *, replay=None, fault=None, hold_tx=False, hold_inflight=False):
     directory.mkdir(parents=True, exist_ok=True)
     write_hex(directory / "itcm.hex", program, 0)
     write_hex(directory / "dtcm.hex", data, 0)
@@ -116,6 +120,8 @@ def simulate(directory, program, data, exit_pc, *, replay=None, fault=None, hold
         args.extend((f"+FAULT={code}", f"+FAULT_PC={pc:08x}", f"+FAULT_ADDRESS={address:08x}"))
     if hold_tx:
         args.append("+HOLD_TX")
+    if hold_inflight:
+        args.append("+HOLD_INFLIGHT")
     proc = subprocess.run([str(OUT / "Vtb_rx_system"), f"+EXIT_PC={exit_pc:08x}", *args],
                           cwd=ROOT, capture_output=True, text=True, timeout=40)
     (directory / "sim.log").write_text(proc.stdout + proc.stderr)
@@ -132,16 +138,24 @@ def joined(low, high):
     return low | high << 32
 
 
-def verify(directory, mode, build, scenario, *, hold_tx):
+def verify(directory, mode, build, scenario, *, hold_tx, hold_inflight):
     inputs, source_bytes, rounds = scenario
     itcm, original, symbols = build
     dtcm = bytearray(original)
     struct.pack_into("<I", dtcm, symbols["replay_rounds"], len(rounds))
-    image, trace, effects = simulate(directory, itcm, dtcm, symbols["_exit"] + DTCM_BASE, replay=inputs, hold_tx=hold_tx)
+    image, trace, effects = simulate(directory, itcm, dtcm, symbols["_exit"] + DTCM_BASE,
+                                     replay=inputs, hold_tx=hold_tx, hold_inflight=hold_inflight)
     timestamps = {int(event[1], 16): int(event[2], 16) for event in effects if event[0] == "F"}
     assert set(timestamps) == set(source_bytes)
-    high_water = [tuple(int(value, 16) for value in event[1:]) for event in effects if event[0] == "H"]
-    assert len(high_water) == len(rounds)
+    snapshots, output_frames = [], []
+    for event in effects:
+        if event[0] == "T":
+            output_frames.append((int(event[1], 16), bytes.fromhex(event[2])))
+        elif event[0] == "H":
+            snapshot = tuple(int(value, 16) for value in event[1:])
+            assert snapshot[2] == len(output_frames), (directory, snapshot, output_frames)
+            snapshots.append(snapshot)
+    assert len(snapshots) == len(rounds)
     control = [(kind, int(rest[0], 16)) for kind, *rest in effects if kind in ("A", "C", "D")]
     assert control == [event for arm, *_ in rounds for event in [("C", arm - 1), ("A", arm)]], control
     packet_events = [(kind, tuple(int(word, 16) for word in rest))
@@ -212,14 +226,14 @@ def verify(directory, mode, build, scenario, *, hold_tx):
         expected_header = (fault, epoch, 4 if fault else 0, len(records), cycles, instructions, 0, staged_price, staged_qty)
         assert result[:9] == expected_header, (directory, result[:9], expected_header)
         telemetry = tuple(joined(lo, hi) for lo, hi in zip(result[9::2], result[10::2], strict=True))
-        rx_high_water, tx_high_water = high_water[number]
+        rx_high_water, tx_high_water, wire_packets = snapshots[number]
         if hold_tx:
             held_high_water = max(held_commands, held_high_water)
             assert tx_high_water == held_high_water
         expected_telemetry = (
             frame_count, stats["accepted_frames"], stats["invalid_frames"], stats["overflow"],
             stats["messages_filtered"], stats["gaps"] + stats["overlaps"] + stats["session_faults"],
-            message_count, 0, successful, rejected, 0, rx_high_water, tx_high_water,
+            message_count, 0, successful, rejected, wire_packets, rx_high_water, tx_high_water,
         )
         assert telemetry == expected_telemetry, (directory, telemetry, expected_telemetry)
         measured.append((len(records), cycles, instructions, rx_high_water, tx_high_water))
@@ -227,9 +241,18 @@ def verify(directory, mode, build, scenario, *, hold_tx):
     stores = [(addr, wdata) for _, _, addr, _, mask, _, wdata in trace if mask and addr in STAGING]
     assert stores == expected_stores, (directory, stores, expected_stores)
     assert packet_events == expected_packet_events, (directory, packet_events, expected_packet_events)
-    for event, want in (("S", expected_attempts), ("L", expected_launches)):
-        found = [tuple(int(value, 16) for value in row[1:]) for row in effects if row[0] == event]
-        assert found == want, (directory, event, found, want)
+    observed_attempts = [tuple(int(value, 16) for value in row[1:]) for row in effects if row[0] == "S"]
+    assert observed_attempts == expected_attempts, (directory, observed_attempts, expected_attempts)
+    launches = [tuple(int(value, 16) for value in row[1:]) for row in effects if row[0] == "L"]
+    assert [row[:-1] for row in launches] == expected_launches, (directory, launches, expected_launches)
+    assert len(output_frames) == len(launches), (directory, output_frames, launches)
+    for launch, (ticket_id, raw) in zip(launches, output_frames, strict=True):
+        ticket = Ticket(*launch[:-1])
+        assert ticket_id == ticket.ticket_id and launch[-1] > ticket.ingress, (directory, launch)
+        verify_frame(raw, ticket)
+    if hold_inflight:
+        wire_events = [(row[0], int(row[1], 16)) for row in effects if row[0] in ("L", "I", "T")]
+        assert wire_events == [("L", 1), ("I", 1), ("T", 1)], (directory, wire_events)
     assert struct.unpack_from("<I", image, symbols["replay_messages"]) == (message_count,)
     return records_seen, measured
 
@@ -369,7 +392,7 @@ def main():
             records = []
             for mode, build in builds.items():
                 output, measurements = verify(OUT / scenario / str(seed) / mode, mode, build, shared,
-                                              hold_tx=scenario in TX_HOLD)
+                                              hold_tx=scenario in TX_HOLD, hold_inflight=scenario == "tx_inflight_fault")
                 records.append(output)
                 for round_index, stats in enumerate(measurements, start=1):
                     reports.append((scenario, seed, mode, round_index, *stats))

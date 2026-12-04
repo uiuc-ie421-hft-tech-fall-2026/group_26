@@ -2,6 +2,7 @@ module tb_rx_system;
     import rv32i_types::*;
     import nettsend_v1_pkg::*;
     import rx_pkg::*;
+    import tx_pkg::*;
 
     localparam int DATA_BYTES = 16, SYMBOL_COUNT = 3;
     logic clk, rst;
@@ -23,8 +24,11 @@ module tb_rx_system;
     logic [63:0] expected_sequence;
     logic [15:0] occupancy;
     ticket_staging_t ticket_staging;
-    ticket_command_t tx_command;
-    logic tx_valid, tx_ready;
+    ticket_command_t tx_launch_command;
+    logic [63:0] tx_launch_timestamp;
+    logic tx_busy, tx_launch, m_valid, m_ready, m_sop, m_eop;
+    logic [8*DATA_BYTES-1:0] m_data;
+    logic [DATA_BYTES-1:0] m_keep;
     logic [15:0] tx_occupancy;
     logic halted;
     logic [2:0] fault_code;
@@ -35,12 +39,21 @@ module tb_rx_system;
 
     int effect_fd, trace_fd;
     int queue_accepts, retired_tickets;
-    bit hold_tx;
+    bit hold_tx, hold_inflight, saw_inflight_fault;
+    logic inflight_launched;
     logic [15:0] observed_high_water, observed_tx_high_water;
+    int egress_length, packets_completed;
+    logic [63:0] egress_id;
+    logic [7:0] egress_bytes[TX_FRAME_BYTES];
     logic [7:0] frame_bytes[NETTSEND_MAX_FRAME_BYTES + 4];
     nettsend_rx_system #(.DATA_BYTES(DATA_BYTES), .SYMBOL_COUNT(SYMBOL_COUNT)) dut (.*);
     core_checker core_monitor (.*);
-    assign tx_ready = !rst && (hold_tx ? !dut.tx_permitted : timestamp[2:0] == 0);
+    assign m_ready = !rst && (hold_tx ? !dut.tx_permitted :
+        (timestamp[2:0] == 0 && !(hold_inflight && inflight_launched && dut.tx_permitted)));
+    always_ff @(posedge clk) begin
+        if (rst) inflight_launched <= 0;
+        else if (tx_launch) inflight_launched <= 1;
+    end
 
     always @(posedge clk) begin
         if (rst) begin
@@ -48,8 +61,15 @@ module tb_rx_system;
             observed_tx_high_water = 0;
             queue_accepts = 0;
             retired_tickets = 0;
+            egress_length = 0;
+            packets_completed = 0;
+            saw_inflight_fault = 0;
         end
         else begin
+            if (hold_inflight && egress_length != 0 && feed_fault != 0 && !saw_inflight_fault) begin
+                saw_inflight_fault = 1;
+                $fwrite(effect_fd, "I %h\n", egress_id);
+            end
             if (occupancy > observed_high_water) observed_high_water = occupancy;
             if (tx_occupancy > observed_tx_high_water) observed_tx_high_water = tx_occupancy;
             if (dut.pkt_req_valid && dut.pkt_req_ready)
@@ -66,18 +86,41 @@ module tb_rx_system;
                 $fwrite(effect_fd, "S %h %h %h %h\n", dut.pkt_context.descriptor.feed_sequence,
                         dut.pkt_context.descriptor.epoch, dut.send_rsp.success, dut.send_rsp.reason);
             end
-            if (tx_valid && tx_ready) begin
-                if (!dut.tx_permitted || tx_command.epoch != epoch) $fatal(1, "invalid TX launch");
-                $fwrite(effect_fd, "L %h %h %h %h %h %h %h %h\n", tx_command.ticket_id, tx_command.trigger_sequence,
-                        tx_command.epoch, tx_command.symbol, tx_command.ingress_timestamp, tx_command.staging.side,
-                        tx_command.staging.price, tx_command.staging.quantity);
+            if (dut.registers.accept && dut.mmio_rmask == 4'hf &&
+                dut.mmio_addr == NETTSEND_MMIO_BASE + NETTSEND_REG_TELEM_RX_FRAMES_LO)
+                $fwrite(effect_fd, "H %h %h %h\n", observed_high_water, observed_tx_high_water, packets_completed);
+            if (tx_launch != (m_valid && m_ready && m_sop)) $fatal(1, "launch differed from the accepted first beat");
+            if (tx_launch) begin
+                if (!dut.tx_permitted || tx_launch_command.epoch != epoch || tx_launch_timestamp != timestamp)
+                    $fatal(1, "invalid TX launch");
+                egress_id = tx_launch_command.ticket_id;
+                $fwrite(effect_fd, "L %h %h %h %h %h %h %h %h %h\n",
+                        tx_launch_command.ticket_id, tx_launch_command.trigger_sequence, tx_launch_command.epoch,
+                        tx_launch_command.symbol, tx_launch_command.ingress_timestamp, tx_launch_command.staging.side,
+                        tx_launch_command.staging.price, tx_launch_command.staging.quantity, tx_launch_timestamp);
+            end
+            if (m_valid && m_ready) begin
+                if (m_sop != (egress_length == 0)) $fatal(1, "unexpected TX start marker");
+                for (int lane = 0; lane < DATA_BYTES; lane++) begin
+                    if (m_keep[lane] != (egress_length < TX_FRAME_BYTES)) $fatal(1, "invalid TX byte mask");
+                    if (m_keep[lane]) begin
+                        egress_bytes[egress_length] = m_data[8*lane +: 8];
+                        egress_length++;
+                    end
+                end
+                if (m_eop != (egress_length == TX_FRAME_BYTES)) $fatal(1, "unexpected TX end marker");
+                if (m_eop) begin
+                    $fwrite(effect_fd, "T %h ", egress_id);
+                    foreach (egress_bytes[i]) $fwrite(effect_fd, "%02x", egress_bytes[i]);
+                    $fwrite(effect_fd, "\n");
+                    egress_length = 0;
+                    packets_completed++;
+                end
             end
             if (trace.valid) begin
                 if (trace.ticket_enqueue) retired_tickets++;
                 $fwrite(trace_fd, "%0d %h %h %h %h %h %h %h\n", trace.order, trace.pc, trace.inst,
                         trace.mem_addr, trace.mem_rmask, trace.mem_wmask, trace.mem_read_data, trace.mem_write_data);
-                if (trace.mem_rmask == 4'hf && trace.mem_addr == NETTSEND_MMIO_BASE + NETTSEND_REG_TELEM_RX_FRAMES_LO)
-                    $fwrite(effect_fd, "H %h %h\n", observed_high_water, observed_tx_high_water);
             end
         end
     end
@@ -126,7 +169,8 @@ module tb_rx_system;
             end
             if (wait_rule != 0) begin
                 #1;
-                while (rx_busy || (wait_rule == 2 && occupancy != 0)) @(negedge clk);
+                while (rx_busy || (wait_rule >= 2 && occupancy != 0) ||
+                       (wait_rule == 3 && egress_length == 0)) @(negedge clk);
             end
             repeat (gap) @(negedge clk);
             for (int i = 0; i < length; i++)
@@ -146,6 +190,7 @@ module tb_rx_system;
         config_valid = 0;
         finished = 0;
         hold_tx = $test$plusargs("HOLD_TX");
+        hold_inflight = $test$plusargs("HOLD_INFLIGHT");
         if (!$value$plusargs("ITCM=%s", itcm_path) || !$value$plusargs("DTCM=%s", dtcm_path) ||
             !$value$plusargs("DUMP=%s", dump_path) || !$value$plusargs("TRACE=%s", trace_path) ||
             !$value$plusargs("EFFECTS=%s", effect_path) || !$value$plusargs("EXIT_PC=%h", exit_pc))
@@ -199,7 +244,8 @@ module tb_rx_system;
                     $fatal(1, "unexpected firmware exit status %h", dut.cpu.cpu_pipeline_i.regfile.data[10]);
                 // Allow the monitor to observe the exit retirement.
                 @(negedge clk);
-                if (replay_requested && (occupancy != 0 || tx_occupancy != 0 || armed || rx_busy || dut.pkt_context.valid))
+                if (replay_requested && (occupancy != 0 || tx_occupancy != 0 || armed || rx_busy || tx_busy ||
+                                         egress_length != 0 || dut.pkt_context.valid))
                     $fatal(1, "receive work escaped the replay");
                 $display("PASS system ELF exit pc=%h cycles=%0d retired=%0d", exit_pc, cycle_count, instret_count);
                 finished = 1;
@@ -207,6 +253,7 @@ module tb_rx_system;
             end
         end
         if (!finished) $fatal(1, "timeout waiting for system result");
+        if (hold_inflight && !saw_inflight_fault) $fatal(1, "feed fault missed the stalled in-flight packet");
         if (queue_accepts != retired_tickets) $fatal(1, "queue accepted commands without matching SEND retirement");
         $fclose(trace_fd);
         $fclose(effect_fd);

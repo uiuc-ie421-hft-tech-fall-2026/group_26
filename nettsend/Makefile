@@ -75,8 +75,9 @@ OWNERSHIP_SRCS := rtl/network/packet_store.sv rtl/network/slot_allocator.sv \
                   rtl/network/descriptor_queue.sv rtl/network/packet_ownership.sv
 RX_SRCS := rtl/network/rx_pkg.sv rtl/network/rx_stream_adapter.sv rtl/network/rx_frame_capture.sv
 FEED_SRCS := rtl/network/rx_feed_header.sv rtl/network/rx_feed_parser.sv rtl/network/rx_feed.sv
+TX_SERIAL_SRCS := rtl/network/tx_pkg.sv rtl/network/tx_stream_adapter.sv rtl/network/tx_serializer.sv
 RX_SYSTEM_SRCS := $(CORE_PKGS) $(PIPE_SRCS) $(TCM_SRCS) $(RX_SRCS) $(OWNERSHIP_SRCS) $(FEED_SRCS) \
-                  rtl/network/tx_command_queue.sv rtl/network/nettsend_mmio.sv rtl/nettsend_rx_system.sv
+                  $(TX_SERIAL_SRCS) rtl/network/tx_command_queue.sv rtl/network/nettsend_mmio.sv rtl/nettsend_rx_system.sv
 
 MEM_SRCS := \
 	rtl/memory/icache_adapter.sv \
@@ -97,7 +98,7 @@ MMIO_HEX := $(patsubst %.s,%.hex,$(wildcard tests/mmio/*.s))
 .PHONY: all tools fixtures check host riscv asm sim check-verilator check-cache \
 	contract contract-check test-contract test-build test-memory-models test-core-contract lint-core \
 	test-pipeline test-icache test-dcache test-integration lint-tcm lint-pkt-v1 test-elf test-pkt-v1 \
-	lint-ownership test-ownership lint-rx test-rx test-rx-feed lint-rx-system test-rx-system test-tx bench test clean
+	lint-ownership test-ownership lint-rx test-rx test-rx-feed lint-rx-system test-rx-system test-tx test-tx-serializer bench test clean
 
 all: tools fixtures host riscv asm sim
 
@@ -390,6 +391,20 @@ test-tx: lint-rx-system
 		$(CORE_PKGS) $(PIPE_SRCS) $(TCM_SRCS) sim/core_checker.sv sim/tb_pkt_v1.sv
 	$(PYTHON) tools/test_send_core.py
 
+TX_SERIAL_TEST_DIR := sim/obj_tx_serializer
+TX_SERIAL_WIDTHS ?= 4 7 16 64 128
+test-tx-serializer: lint-rx-system
+	@set -eu; for width in $(TX_SERIAL_WIDTHS); do \
+	  alt=0; options=; \
+	  if [ $$width = 7 ] || [ $$width = 64 ]; then alt=1; options=--alternate; fi; \
+	  dir=$(TX_SERIAL_TEST_DIR)/bytes_$$width; mkdir -p $$dir; \
+	  $(VERILATOR) --binary --timing --assert -j 1 --timescale 1ns/1ps -Wall \
+	    -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-BLKSEQ \
+	    --top-module tb_tx_serializer -GDATA_BYTES=$$width -GALT_NETWORK=1\'b$$alt -Mdir $$dir \
+	    rtl/pkg/nettsend_v1_pkg.sv $(TX_SERIAL_SRCS) sim/tb_tx_serializer.sv; \
+	  $(PYTHON) tools/test_tx_serializer.py --sim $$dir/Vtb_tx_serializer --width $$width $$options; \
+	done
+
 # Legacy full-frame AXI/cache benchmark from main.
 BENCH_DIR := sim/obj_bench
 BENCH_DEPS := sw/tick_bench.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h sw/nettsend_v1.h
@@ -416,7 +431,7 @@ bench: $(BENCH_DIR)/host $(BENCH_DIR)/load.hex $(BENCH_DIR)/custom.hex check-ver
 		$(PIPE_SRCS) $(MEM_SRCS) sim/dram_model.sv sim/core_checker.sv sim/pkt_axis_feeder.sv sim/tb_bench.sv
 	$(PYTHON) tools/run_bench.py --nm "$(NM)" --seeds $(BENCH_SEEDS)
 
-test: test-build test-contract test-memory-models test-core-contract test-elf test-pkt-v1 test-ownership test-rx test-rx-system test-tx sim test-pipeline test-icache test-dcache test-integration bench
+test: test-build test-contract test-memory-models test-core-contract test-elf test-pkt-v1 test-ownership test-rx test-rx-system test-tx test-tx-serializer sim test-pipeline test-icache test-dcache test-integration bench
 	@echo "PASS all NettSend tests"
 
 clean:
@@ -424,4 +439,5 @@ clean:
 	rm -f tests/asm/*.hex tests/mmio/*.hex
 	rm -rf sim/obj sim/obj_pipeline sim/obj_icache sim/obj_dcache sim/obj_integration \
 		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover sim/obj_tcm_bank sim/obj_elf sim/obj_pkt_v1 sim/obj_bench \
-		sim/obj_ownership sim/obj_ownership_odd sim/obj_ownership_wrap sim/obj_owned sim/obj_rx sim/obj_rx_feed $(RX_SYSTEM_DIR) $(TX_TEST_DIR)
+		sim/obj_ownership sim/obj_ownership_odd sim/obj_ownership_wrap sim/obj_owned sim/obj_rx sim/obj_rx_feed \
+		$(RX_SYSTEM_DIR) $(TX_TEST_DIR) $(TX_SERIAL_TEST_DIR)

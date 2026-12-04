@@ -86,7 +86,7 @@ Chunk 4 implements this handshake on the version 1 core and checks it with a syn
 - Pop does not cancel a command already accepted into the TX queue. Recheck arm/epoch before serializer launch; discard obsolete commands. Define launch as the first accepted beat handed to the downstream frame transmitter; after launch, finish that frame even if disarmed.
 - A response's generation identifies the completed attempt. It remains valid for that attempt even after subsequent context changes; never reinterpret a result as another SEND.
 - The active stock-locate entry supplies inclusive upper bounds for price and quantity. Both fields must be nonzero. The queue tracks the highest successfully enqueued sequence for the active epoch. RX publication is in increasing sequence order, so another SEND at or below that sequence is rejected as a duplicate.
-- In version 1 integration, `tx_valid && tx_ready` consumes the command on its launch edge. The consumer holds `tx_ready` until it can launch. While a command waits, its fields stay stable. Disarm, observed feed fault, session close, or an epoch mismatch withdraws the offer and clears the waiting queue. See the [chunk 9 verification record](chunk9_verification.md).
+- The serializer consumes the internal queue command on the first accepted MAC-stream beat. While a command waits, its fields stay stable. Disarm, observed feed fault, session close, or an epoch mismatch withdraws the offer and clears the waiting queue. Accepted SOP transfers ownership to the serializer through the final beat. See the [chunk 10 verification record](chunk10_verification.md).
 
 ## Context, storage, and reset
 
@@ -124,18 +124,24 @@ The integrated TCM system routes the 4 KiB window at `0x40000000` to the MMIO re
 - SYMBOL: eight wire-order symbol bytes, with the first byte in the low byte of SYMBOL_LO. In internal 64-bit symbol fields, byte i occupies bits 8*i +: 8; the serializer emits those bytes in increasing i order.
 - QUEUE_OCCUPANCY: RX descriptor occupancy in bits 15:0 (including the current head), TX command occupancy in bits 31:16 (queued commands awaiting serializer acceptance).
 - TICKET_SIDE: bit 0 buy=0/sell=1, remaining bits must be zero. Price and quantity are unsigned 32-bit ITCH fixed-point price/shares and must pass configured limits.
-- `CONTROL=0` disarms. `CONTROL=1` arms a configured, open feed with no sticky fault. `RESYNC=1` applies the staged tuple, expected sequence, and stock-locate table when the feed is disarmed, capture and validation are idle, and the descriptor queue is empty. It clears feed fault and ticket staging, advances epoch, and leaves the feed disarmed. Other values and commands in an invalid state raise a bus fault.
+- `CONTROL=0` disarms. `CONTROL=1` arms a configured, open feed with no sticky fault. `RESYNC=1` applies the staged tuple, expected sequence, and stock-locate table after disarm, when receive work and the descriptor queue have drained and any launched TX frame has completed. It clears feed fault and ticket staging, advances epoch, and leaves the feed disarmed. Other values and commands in an invalid state raise a bus fault.
 - With no current context, read-only descriptor fields return zero. SEND_REASON describes the last completed attempt; reset value is zero, not evidence that an enqueue occurred.
 - Telemetry counters are unsigned 64-bit saturating values. Reset clears them. Reading `RX_FRAMES_LO` snapshots all counters at request acceptance and returns its new low half. All other counter reads use the held snapshot, which is initially zero. `RESYNC` preserves the counters and high-water marks.
 - Telemetry high-water counters record maximum occupancy since reset. Filtered messages, malformed frames, overflow, sequence faults, and SEND rejection remain distinct counters.
 
-The single-clock control port accepts staged feed settings and per-symbol ticket limits while disarmed. Firmware applies them through `RESYNC`. The integrated send queue supplies TX occupancy, the last SEND reason, successes, rejections, and TX queue high-water. The TX packet count stays at its reset value until the serializer is connected. Board control-plane transport and system address mapping follow in board integration. See the [chunk 9 verification record](chunk9_verification.md).
+The single-clock control port accepts staged feed settings and per-symbol ticket limits while disarmed. Firmware applies them through `RESYNC`. The integrated send queue supplies TX occupancy, the last SEND reason, successes, rejections, and TX queue high-water. The serializer increments `TX_PACKETS` on each accepted final beat. Board control-plane transport and system address mapping follow in board integration. See the [chunk 10 verification record](chunk10_verification.md).
 
 ## Ticket wire encoding
 
 Resolve the PDF's four-byte magic field as ASCII **NTSD**, bytes `4e 54 53 44`, numeric big-endian value `0x4E545344`. `NettSend` remains the project name, not eight bytes squeezed into a four-byte field. Keep version=1 and the 56-byte payload/remaining offsets unchanged. This chunk 0 decision is authoritative for the future serializer and software receiver.
 
 Every multibyte integer in the ticket is big-endian. Flags bit 0 is buy=0/sell=1 and remaining bits are zero; the reserved word is zero. Emit eight space-padded ASCII symbol bytes. Full 64-bit sequence, ticket ID, and ingress timestamp are preserved. Timestamp tick duration is run metadata, not an assumed nanosecond value. See generated TICKET_*_OFFSET/SIZE constants for every field.
+
+## Transmit stream
+
+The MAC-facing stream carries 98 bytes per ticket frame. Lane zero contains the earliest byte. The sink advertises `m_ready` before SOP. The first accepted beat consumes the queue entry and samples the launch timestamp. The serializer then holds each beat through backpressure and completes the frame even if eligibility changes. Reset cancels the partial frame and requires coordinated sink reset.
+
+The lab build uses static source and destination MAC addresses, IPv4 addresses, and UDP ports. It emits untagged Ethernet II with a 20-byte IPv4 header and a checksummed UDP datagram. Board integration supplies address provisioning and the MAC shim for preamble, FCS, and interframe gap. See the [chunk 10 verification record](chunk10_verification.md).
 
 ## Board and MAC discovery
 

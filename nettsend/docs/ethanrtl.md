@@ -311,6 +311,12 @@ Touch/add: `rtl/network/tx_serializer.sv`, `tx_stream_adapter.sv`, packet receiv
 
 **Done when:** every accepted, eligible command emits exactly one correct packet under randomized backpressure, with correct invalidation of commands that have not launched.
 
+- [x] Serialize the 56-byte v1 ticket and prepend Ethernet, IPv4, and UDP headers using static lab addresses. Generate both checksums and cover the UDP computed-zero case.
+- [x] Expose a parameterized MAC-facing stream with stable in-flight beats, correct byte masks, and explicit FCS and address-resolution boundaries.
+- [x] Consume the command at the accepted SOP boundary. Invalidate candidates before SOP and finish frames that have already launched.
+- [x] Record the launch timestamp and ticket identity, and increment TX packet telemetry on the accepted final beat.
+- [x] Compare emitted wire bytes and checksums against an independent oracle in the serializer tests and both complete firmware builds. See the [chunk 10 verification record](chunk10_verification.md).
+
 ## Chunk 11 - Close the complete simulation and measurement gate
 
 Depends on: chunk 10. Closes G3.
@@ -357,6 +363,7 @@ Existing cache commands are listed in the cache report. The table tracks additio
 | `test-rx-feed` | Implemented in chunk 7 | Complete frame replay through capture, validation, admission, and the CPU packet port. |
 | `test-rx-system` | Implemented in chunk 8 | Full CPU and MMIO integration, both real-feed firmware builds, telemetry, and fault recovery. |
 | `test-tx` | Implemented in chunk 9 | Serialized SEND, admission priority, immutable queue contents, and invalidation before launch. |
+| `test-tx-serializer` | Implemented in chunk 10 | Ethernet/IPv4/UDP bytes, checksums, launch cancellation, and in-flight transmit behavior under stalls. |
 | `test-e2e` | Chunk 11 | Runtime replay through CPU to independently checked output packets. |
 | `bench-replay` | Chunk 11 | Reproducible latency distributions, load sweeps, drops and queue occupancy. |
 
@@ -374,5 +381,6 @@ Keep targeted tests fast and run the affected complete executable regression at 
 - [x] Chunk 7: validate the configured market-data feed, track sequence and integrity, and publish admitted ITCH descriptors.
 - [x] Chunk 8: connect the CPU and MMIO to the receive path and pass the G2 simulation gate with both firmware builds.
 - [x] Chunk 9: implement SEND admission, immutable TX command storage, and the guarded launch interface.
+- [x] Chunk 10: serialize eligible tickets into complete MAC-stream frames and verify launch and completion.
 
-Chunk 10 turns eligible queued commands into Ethernet/IPv4/UDP packets. Use the measured handler and implemented timing to choose later optimizations.
+Chunk 11 closes G3 with full-path replay, latency breakdowns, and sustained-load characterization.
