@@ -278,5 +278,22 @@ make test-uvm-rx
 
 The runner uses seeds 1, 7, and 23 by default. Logs and coverage data are
 written under `sim/obj_uvm_rx/runs/`.
+
+## TX queue and serializer UVM environment
+
+`ns_tx_tb.sv` connects `tx_command_queue` directly to `tx_serializer`. The SEND
+agent generates bounded legal ticket data plus disarmed, out-of-limit, and
+duplicate requests. The output monitor applies seeded backpressure and checks
+stream stability, launch ordering, complete Ethernet/IPv4/UDP ticket contents,
+and both checksums. Coverage samples SEND outcome, reason, symbol locate, and
+side.
+
+```sh
+make build-uvm-tx-verilator
+make test-uvm-tx
+```
+
+The runner uses seeds 1, 7, and 23 by default. Logs and coverage data are
+written under `sim/obj_uvm_tx/runs/`.
 Reset clears pending protocol obligations but preserves `error_count`. The
 testbench is responsible for ending a run after pending operations drain.

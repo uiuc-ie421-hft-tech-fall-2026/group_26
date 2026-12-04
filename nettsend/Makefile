@@ -111,11 +111,12 @@ UVM_BINARY := sim/obj_uvm_verilator/Vns_cpu_tb
 UVM_ROLLOVER_BINARY := sim/obj_uvm_verilator_rollover/Vns_cpu_tb
 UVM_OWNERSHIP_BINARY := sim/obj_uvm_ownership/Vns_ownership_tb
 UVM_RX_BINARY := sim/obj_uvm_rx/Vns_rx_tb
+UVM_TX_BINARY := sim/obj_uvm_tx/Vns_tx_tb
 
 .PHONY: all tools fixtures check host riscv asm sim check-verilator check-cache \
 	contract contract-check test-contract test-build test-memory-models test-core-contract test-pkt-exec test-nettsend-mmio lint-core \
 	check-uvm build-uvm-verilator build-uvm-verilator-rollover build-uvm-ownership-verilator \
-	test-uvm-smoke test-uvm-sequences test-uvm-suite test-uvm-ownership test-uvm-rx \
+	build-uvm-tx-verilator test-uvm-smoke test-uvm-sequences test-uvm-suite test-uvm-ownership test-uvm-rx test-uvm-tx \
 	test-pipeline test-icache test-dcache test-integration lint-tcm lint-pkt-v1 test-elf test-pkt-v1 \
 	lint-ownership test-ownership lint-rx test-rx test-rx-feed lint-rx-system test-rx-system test-tx test-tx-serializer \
 	test-e2e bench-replay bench test clean
@@ -242,6 +243,21 @@ build-uvm-rx-verilator: $(UVM_RX_BINARY)
 
 test-uvm-rx: build-uvm-rx-verilator
 	$(PYTHON) tools/run_uvm_rx.py --sim $(UVM_RX_BINARY)
+
+$(UVM_TX_BINARY): $(UVM_HOME)/src/uvm_pkg.sv rtl/pkg/nettsend_v1_pkg.sv rtl/network/rx_pkg.sv \
+		rtl/network/tx_pkg.sv uvm/ns_tx_if.sv uvm/ns_tx_uvm_pkg.sv uvm/ns_tx_sequences.svh \
+		uvm/ns_tx_tests.svh uvm/ns_tx_tb.sv rtl/network/tx_command_queue.sv \
+		rtl/network/tx_stream_adapter.sv rtl/network/tx_serializer.sv | check-uvm
+	@mkdir -p sim/obj_uvm_tx
+	$(VERILATOR) $(UVM_FLAGS) --top-module ns_tx_tb -Mdir sim/obj_uvm_tx \
+		$(UVM_HOME)/src/uvm_pkg.sv rtl/pkg/nettsend_v1_pkg.sv rtl/network/rx_pkg.sv rtl/network/tx_pkg.sv \
+		uvm/ns_tx_if.sv uvm/ns_tx_uvm_pkg.sv rtl/network/tx_command_queue.sv \
+		rtl/network/tx_stream_adapter.sv rtl/network/tx_serializer.sv uvm/ns_tx_tb.sv
+
+build-uvm-tx-verilator: $(UVM_TX_BINARY)
+
+test-uvm-tx: build-uvm-tx-verilator
+	$(PYTHON) tools/run_uvm_tx.py --sim $(UVM_TX_BINARY)
 
 test-memory-models: check-verilator
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_memory_models \
@@ -556,5 +572,5 @@ clean:
 		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover sim/obj_tcm_bank sim/obj_elf sim/obj_pkt_v1 sim/obj_bench \
 		sim/obj_ownership sim/obj_ownership_odd sim/obj_ownership_wrap sim/obj_owned sim/obj_rx sim/obj_rx_feed \
 		sim/obj_pkt_exec sim/obj_nettsend_mmio sim/obj_uvm_verilator sim/obj_uvm_verilator_rollover \
-		sim/obj_uvm_cases sim/obj_uvm sim/obj_uvm_sequences sim/obj_uvm_ownership sim/obj_uvm_rx \
+		sim/obj_uvm_cases sim/obj_uvm sim/obj_uvm_sequences sim/obj_uvm_ownership sim/obj_uvm_rx sim/obj_uvm_tx \
 		$(RX_SYSTEM_DIR) $(TX_TEST_DIR) $(TX_SERIAL_TEST_DIR) $(REPLAY_DIR)
