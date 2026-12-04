@@ -266,6 +266,7 @@ typedef struct packed {
     logic mem_complete;
     logic [63:0] mem_order;
     logic pkt_read, pkt_pop;
+    logic pkt_read_fault;
     logic [63:0] pkt_order;
     logic csr_sample;
     logic [63:0] csr_order;

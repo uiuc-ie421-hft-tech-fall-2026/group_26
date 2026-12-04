@@ -158,6 +158,8 @@ module rx_frame_capture
                 if (next_reasons.oversize) stats.oversize <= increment(stats.oversize);
                 if (next_reasons.malformed) stats.malformed <= increment(stats.malformed);
                 if (next_reasons.mac_error) stats.mac_errors <= increment(stats.mac_errors);
+                if (next_reasons.malformed || next_reasons.oversize || next_reasons.mac_error)
+                    stats.invalid_frames <= increment(stats.invalid_frames);
             end
             if ((faults & NETTSEND_FEED_FAULT_INTERNAL) != 0)
                 stats.internal_errors <= increment(stats.internal_errors);

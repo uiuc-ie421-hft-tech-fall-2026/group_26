@@ -160,6 +160,7 @@ module tb_rx_capture
         if ((faults & INTERNAL) != 0) expected_stats.internal_errors++;
         if (oversize) expected_stats.oversize++;
         if (malformed) expected_stats.malformed++;
+        if (oversize || malformed || (faults & MAC_FAULT) != 0) expected_stats.invalid_frames++;
         require(drop_fault == faults, $sformatf("fault bitmap %08x expected %08x", drop_fault, faults));
         require(stats == expected_stats, $sformatf("stats %h expected %h", stats, expected_stats));
         outcomes++;

@@ -18,6 +18,8 @@ module tb_elf;
         .pkt_req_valid(), .pkt_req_ready(1'b0), .pkt_req(),
         .pkt_rsp_valid(1'b0), .pkt_rsp_ready(), .pkt_rsp('0),
         .pkt_read_fault(), .pkt_status(),
+        .mmio_addr(), .mmio_wdata(), .mmio_rmask(), .mmio_wmask(),
+        .mmio_rdata('0), .mmio_resp(1'b0), .mmio_error(1'b0),
         .halted(halted), .fault_code(fault_code), .fault_pc(fault_pc),
         .fault_inst(fault_inst), .fault_value(fault_value),
         .cycle_count(cycle_count), .instret_count(instret_count), .trace(trace), .events(events)

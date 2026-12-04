@@ -4,7 +4,8 @@ import nettsend_v1_pkg::*;
 #(
     parameter logic [63:0] CYCLE_RESET_VALUE = 64'd0,
     parameter logic [63:0] INSTRET_RESET_VALUE = 64'd0,
-    parameter bit PACKET_V1 = 0
+    parameter bit PACKET_V1 = 0,
+    parameter bit EXTERNAL_MMIO = 0
 ) (
     input   logic           clk,
     input   logic           rst,
@@ -164,7 +165,7 @@ import nettsend_v1_pkg::*;
     assign view_hit = PACKET_V1 && memory_op &&
                       (ex_mem_reg.mem_addr - PACKET_VIEW_BASE) < NETTSEND_FRAME_SLOT_BYTES;
     assign view_read = view_hit && ex_mem_reg.mem_read;
-    assign metadata_hit = PACKET_V1 && memory_op &&
+    assign metadata_hit = PACKET_V1 && !EXTERNAL_MMIO && memory_op &&
                           ex_mem_reg.mem_addr inside {NETTSEND_MMIO_BASE + NETTSEND_REG_ISA_VERSION,
                           NETTSEND_MMIO_BASE + NETTSEND_REG_STATUS, NETTSEND_MMIO_BASE + NETTSEND_REG_MESSAGE_LENGTH,
                           NETTSEND_MMIO_BASE + NETTSEND_REG_SEQUENCE_LO,
@@ -983,6 +984,7 @@ import nettsend_v1_pkg::*;
         events.mem_complete = mem_fire && (ex_mem_reg.mem_read || ex_mem_reg.mem_write);
         events.mem_order = ex_mem_reg.order;
         events.pkt_read = ex_fire && id_ex_reg.inst[6:0] == op_b_pkt && id_ex_reg.funct3 <= 2;
+        events.pkt_read_fault = packet_consume && packet_fault != NETTSEND_READ_OK;
         events.pkt_pop = PACKET_V1 ? release_accept : pkt_pop;
         events.pkt_order = id_ex_reg.order;
         events.csr_sample = ex_fire && id_ex_reg.csr_read;

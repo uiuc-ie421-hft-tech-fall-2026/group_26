@@ -431,6 +431,8 @@ module rx_feed_parser
                 feed_stats.session_faults <= add_count(feed_stats.session_faults, 16'd1);
             if ((faults & NETTSEND_FEED_FAULT_OVERFLOW) != 0)
                 feed_stats.overflow <= add_count(feed_stats.overflow, 16'd1);
+            if ((local_fault & (NETTSEND_FEED_FAULT_LENGTH | NETTSEND_FEED_FAULT_CHECKSUM)) != 0)
+                feed_stats.invalid_frames <= add_count(feed_stats.invalid_frames, 16'd1);
         end
     end
 

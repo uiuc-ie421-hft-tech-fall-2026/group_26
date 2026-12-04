@@ -266,6 +266,12 @@ Steps:
 
 **Done when:** mixed replay matches the oracle through the complete CPU receive path; fault/recovery behavior is observable; both access modes agree; no queue or ownership assertions fail.
 
+- [x] Connect the capture, validator, and descriptor owner to the TCM CPU. Route the ordinary-load window and `PKT.*` reads through the same slots.
+- [x] Implement the full generated CPU-local register map at `0x40000000`. Reject unsupported offsets, access sizes, and write values without side effects.
+- [x] Stage configuration while disarmed. Require a drained receive path for `RESYNC` and a separate `ARM` after recovery.
+- [x] Expose atomic telemetry snapshots, occupied-release and read-fault counts, and RX queue high-water marks.
+- [x] Pass both complete firmware builds on mixed Ethernet replay, gap and overflow recovery, and checksum failure. See the [chunk 8 verification record](chunk8_verification.md).
+
 ## Chunk 9 - Implement ticket enqueue and NET.SEND
 
 Depends on: chunk 8.
@@ -343,6 +349,7 @@ Existing cache commands are listed in the cache report. The table tracks additio
 | `test-ownership` | Implemented in chunk 5 | Queue and slot generations, references, atomic publication, reuse, and CPU integration. |
 | `test-rx` | Implemented in chunks 6–7 | Stream capture, protocol validation, sequence accounting, and descriptor publication. |
 | `test-rx-feed` | Implemented in chunk 7 | Complete frame replay through capture, validation, admission, and the CPU packet port. |
+| `test-rx-system` | Implemented in chunk 8 | Full CPU and MMIO integration, both real-feed firmware builds, telemetry, and fault recovery. |
 | `test-tx` | Chunks 9-10 | SEND semantics, immutable commands, checksums and serialized packet contents. |
 | `test-e2e` | Chunk 11 | Runtime replay through CPU to independently checked output packets. |
 | `bench-replay` | Chunk 11 | Reproducible latency distributions, load sweeps, drops and queue occupancy. |
@@ -359,5 +366,6 @@ Keep targeted tests fast and run the affected complete executable regression at 
 - [x] Chunk 5: add packet slots and descriptor ownership. The CPU passes with the real packet store and directly injected descriptors.
 - [x] Chunk 6: capture bounded receive frames into owned slots and hand them off for validation.
 - [x] Chunk 7: validate the configured market-data feed, track sequence and integrity, and publish admitted ITCH descriptors.
+- [x] Chunk 8: connect the CPU and MMIO to the receive path and pass the G2 simulation gate with both firmware builds.
 
-Chunk 8 connects the validated receive path to CPU firmware and MMIO. Use the measured handler and implemented timing to choose later optimizations.
+Chunk 9 connects ticket staging to the SEND enqueue gate. Use the measured handler and implemented timing to choose later optimizations.

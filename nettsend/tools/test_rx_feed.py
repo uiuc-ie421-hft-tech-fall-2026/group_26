@@ -22,7 +22,7 @@ MAC, CHECKSUM, LENGTH, GAP, OVERLAP, OVERFLOW, SESSION_FAULT, EXHAUSTED = (
 COUNTERS = (
     "accepted_frames", "messages_admitted", "messages_filtered", "unsupported_frames",
     "foreign_frames", "duplicates", "heartbeats", "end_sessions", "malformed",
-    "checksums", "gaps", "overlaps", "session_faults", "overflow",
+    "checksums", "gaps", "overlaps", "session_faults", "overflow", "invalid_frames",
 )
 FAULT_COUNTERS = {
     CHECKSUM: "checksums", LENGTH: "malformed", GAP: "gaps", OVERLAP: "overlaps",
@@ -98,7 +98,7 @@ class Replay:
         self.stats = dict.fromkeys(COUNTERS, 0)
         self.queue = []
 
-    def fault(self, reason):
+    def fault(self, reason, *, parser_fault=True):
         if self.epoch == 0xFFFFFFFF:
             reason |= EXHAUSTED
         elif not self.faults:
@@ -107,6 +107,8 @@ class Replay:
         self.armed = False
         for bit, name in FAULT_COUNTERS.items():
             self.stats[name] += bool(reason & bit)
+        if parser_fault and reason & (LENGTH | CHECKSUM):
+            self.stats["invalid_frames"] += 1
 
     def config(self, seq, ready=True):
         self.lines.append(f"C {seq:x} {int(ready)}")
@@ -155,7 +157,7 @@ class Replay:
         if not self.configured or self.faults:
             return
         if not 14 <= len(raw) <= 1514:
-            self.fault(LENGTH)
+            self.fault(LENGTH, parser_fault=len(raw) <= 1514)
             return
         if raw[12:14] != b"\x08\0":
             self.stats["unsupported_frames"] += 1

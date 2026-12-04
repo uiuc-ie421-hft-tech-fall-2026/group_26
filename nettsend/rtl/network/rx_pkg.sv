@@ -15,6 +15,7 @@ package rx_pkg;
         logic [63:0] malformed;
         logic [63:0] mac_errors;
         logic [63:0] internal_errors;
+        logic [63:0] invalid_frames;
     } rx_stats_t;
 
     typedef struct packed {
@@ -35,6 +36,7 @@ package rx_pkg;
         logic [63:0] accepted_frames, messages_admitted, messages_filtered;
         logic [63:0] unsupported_frames, foreign_frames, duplicates, heartbeats, end_sessions;
         logic [63:0] malformed, checksums, gaps, overlaps, session_faults, overflow;
+        logic [63:0] invalid_frames;
     } feed_stats_t;
 
     typedef enum logic [2:0] {

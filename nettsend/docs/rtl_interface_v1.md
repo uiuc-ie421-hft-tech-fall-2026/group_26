@@ -110,11 +110,11 @@ The single-clock receive wrapper selects one configured IPv4/UDP source and dest
 
 All MoldUDP64 blocks in a valid data frame advance sequence, including filtered messages. The supported application message is the 36-byte ITCH Add Order A with side B or S. The descriptor points to the first ITCH byte and carries the configured symbol, capture timestamp, and timestamp from the successful descriptor reservation. A complete group publishes together after validation.
 
-Old duplicates are dropped. Gaps, partial overlaps, malformed configured traffic, checksum failures, and receive overflow latch a fault and disarm. The first fault of an incident advances the epoch. A matching end-of-session message closes the session and disarms. Explicit configuration or resynchronization requires disarm and drained receive work. The MMIO mapping of these controls follows in chunk 8. See the [chunk 7 feed contract and verification](chunk7_verification.md).
+Old duplicates are dropped. Gaps, partial overlaps, malformed configured traffic, checksum failures, and receive overflow latch a fault and disarm. The first fault of an incident advances the epoch. A matching end-of-session message closes the session and disarms. Explicit configuration or resynchronization requires disarm and drained receive work. See the [chunk 7 feed contract and verification](chunk7_verification.md).
 
 ## Registers and byte order
 
-The JSON lists the exact register offsets/access modes from PDF section 7, including sequence and timestamp halves. All local registers are aligned 32-bit little-endian accesses; reject unsupported offsets, writes to read-only registers, reads from write-only registers, and subword control accesses with a visible bus fault.
+The integrated TCM system routes the 4 KiB window at `0x40000000` to the MMIO registers. The JSON lists the exact offsets and access modes. Use aligned 32-bit little-endian accesses. Unsupported offsets, writes to read-only registers, reads from write-only registers, and subword accesses raise a CPU bus fault. A misaligned word access raises the CPU alignment fault before reaching the register block.
 
 - STATUS bits 0-3: current message valid, armed, feed fault, current read fault.
 - MESSAGE_TYPE_LOCATE: type in bits 7:0, stock locate in bits 31:16; other bits zero.
@@ -122,12 +122,12 @@ The JSON lists the exact register offsets/access modes from PDF section 7, inclu
 - SYMBOL: eight wire-order symbol bytes, with the first byte in the low byte of SYMBOL_LO. In internal 64-bit symbol fields, byte i occupies bits 8*i +: 8; the serializer emits those bytes in increasing i order.
 - QUEUE_OCCUPANCY: RX descriptor occupancy in bits 15:0 (including the current head), TX command occupancy in bits 31:16 (queued commands awaiting serializer acceptance).
 - TICKET_SIDE: bit 0 buy=0/sell=1, remaining bits must be zero. Price and quantity are unsigned 32-bit ITCH fixed-point price/shares and must pass configured limits.
-- CONTROL: ARM bit 0; other bits reserved zero. RESYNC accepts value 1 only while disarmed after pending work is discarded; reject other writes visibly.
+- `CONTROL=0` disarms. `CONTROL=1` arms a configured, open feed with no sticky fault. `RESYNC=1` applies the staged tuple, expected sequence, and stock-locate table when the feed is disarmed, capture and validation are idle, and the descriptor queue is empty. It clears feed fault and ticket staging, advances epoch, and leaves the feed disarmed. Other values and commands in an invalid state raise a bus fault.
 - With no current context, read-only descriptor fields return zero. SEND_REASON describes the last completed attempt; reset value is zero, not evidence that an enqueue occurred.
-- Telemetry counters are unsigned 64-bit saturating values; reset clears them. The generated map allocates low/high halves at eight-byte strides starting at 0x300. Reading RX_FRAMES_LO captures a complete snapshot and returns its new low half; all other counter reads use that snapshot until another RX_FRAMES_LO read. Initially the snapshot is zero. This is an implementation decision for chunk 8, not working MMIO in chunk 0.
+- Telemetry counters are unsigned 64-bit saturating values. Reset clears them. Reading `RX_FRAMES_LO` snapshots all counters at request acceptance and returns its new low half. All other counter reads use the held snapshot, which is initially zero. `RESYNC` preserves the counters and high-water marks.
 - Telemetry high-water counters record maximum occupancy since reset. Filtered messages, malformed frames, overflow, sequence faults, and SEND rejection remain distinct counters.
 
-Selection/strategy configuration tables and their external control-plane transport are deferred until chunk 8 and board integration. They must be populated while disarmed. The local register contract does not assume an ARM/Versal system address mapping.
+The single-clock control port accepts staged feed settings while disarmed. Firmware applies them through `RESYNC`. The receive replay uses fixed software strategy limits and the ticket staging registers. TX occupancy, SEND reason, and TX counters read zero until their transmit hardware is connected. Board control-plane transport and system address mapping follow in board integration. See the [chunk 8 verification record](chunk8_verification.md).
 
 ## Ticket wire encoding
 

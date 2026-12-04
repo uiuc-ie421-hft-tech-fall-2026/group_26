@@ -176,7 +176,7 @@ module tb_rx_feed
         logic [31:0] epoch_value, faults_value;
         logic closed_value, arm_value, configured_value;
         logic [15:0] queued;
-        logic [63:0] counter_words [14];
+        logic [63:0] counter_words [15];
         feed_stats_t expected_stats;
         contended = 0;
         aborts = 0;
@@ -219,7 +219,7 @@ module tb_rx_feed
                     require($fscanf(fixture, "%h %h %h %h %h %h %h",
                         seq_value, faults_value, epoch_value, arm_value, closed_value, configured_value, queued) == 7,
                         "bad checkpoint");
-                    for (int i = 0; i < 14; i++)
+                    for (int i = 0; i < 15; i++)
                         require($fscanf(fixture, "%h", counter_words[i]) == 1, "bad counter checkpoint");
                     expected_stats = '{
                         accepted_frames: counter_words[0], messages_admitted: counter_words[1],
@@ -227,7 +227,7 @@ module tb_rx_feed
                         foreign_frames: counter_words[4], duplicates: counter_words[5], heartbeats: counter_words[6],
                         end_sessions: counter_words[7], malformed: counter_words[8], checksums: counter_words[9],
                         gaps: counter_words[10], overlaps: counter_words[11], session_faults: counter_words[12],
-                        overflow: counter_words[13]
+                        overflow: counter_words[13], invalid_frames: counter_words[14]
                     };
                     wait_idle();
                     require(expected_sequence == seq_value && feed_fault == faults_value && epoch == epoch_value &&
