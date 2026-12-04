@@ -87,8 +87,8 @@ def fixtures(name, seed):
     return inputs, source_bytes, rounds
 
 
-def elf(mode, nm):
-    path = OUT / f"{mode}.elf"
+def elf(mode, nm, directory=OUT):
+    path = directory / f"{mode}.elf"
     listing = subprocess.check_output([nm, "--defined-only", str(path)], cwd=ROOT, text=True)
     symbols = {name: int(address, 16) - DTCM_BASE
                for address, _, name in (line.split() for line in listing.splitlines())}
@@ -104,7 +104,8 @@ def elf(mode, nm):
     return (*tcm_images(path), symbols)
 
 
-def simulate(directory, program, data, exit_pc, *, replay=None, fault=None, hold_tx=False, hold_inflight=False):
+def simulate(directory, program, data, exit_pc, *, replay=None, fault=None, hold_tx=False, hold_inflight=False,
+             decision_address=None, reset_replay=False):
     directory.mkdir(parents=True, exist_ok=True)
     write_hex(directory / "itcm.hex", program, 0)
     write_hex(directory / "dtcm.hex", data, 0)
@@ -122,6 +123,11 @@ def simulate(directory, program, data, exit_pc, *, replay=None, fault=None, hold
         args.append("+HOLD_TX")
     if hold_inflight:
         args.append("+HOLD_INFLIGHT")
+    if decision_address is not None:
+        args.extend((f"+METRICS={directory / 'metrics.txt'}", f"+DECISION_ADDR={decision_address:08x}",
+                     "+MAX_CYCLES=1000000"))
+    if reset_replay:
+        args.append("+RESET_REPLAY")
     proc = subprocess.run([str(OUT / "Vtb_rx_system"), f"+EXIT_PC={exit_pc:08x}", *args],
                           cwd=ROOT, capture_output=True, text=True, timeout=40)
     (directory / "sim.log").write_text(proc.stdout + proc.stderr)
@@ -376,6 +382,61 @@ def send_admission_checks():
     print("PASS integrated SEND duplicate, sticky read fault and explicit disarm")
 
 
+def coordinated_reset():
+    program = assemble("""lui s0, 0x40000000
+        lui s1, 0xaaab0000
+        li t0, 1
+        sw t0, 0x204(s0)
+        sw t0, 0x200(s0)
+    wait_descriptor:
+        pkt.valid t0
+        beq t0, x0, wait_descriptor
+        li t0, 104000
+        sw t0, 0x104(s0)
+        li t0, 120
+        sw t0, 0x108(s0)
+        net.send t1
+        sw t1, 0(s1)
+        pkt.pop
+    wait_for_close:
+        lw t1, 4(s0)
+        andi t1, t1, 2
+        bne t1, x0, wait_for_close
+        lw t1, 0x300(s0)
+        sw t1, 4(s1)
+        lw t1, 0x330(s0)
+        sw t1, 8(s1)
+        lw t1, 0x340(s0)
+        sw t1, 12(s1)
+        lw t1, 0x350(s0)
+        sw t1, 16(s1)
+        addi a0, x0, 0
+        j .
+    """)
+    second = FIRST + 0x1_00000007
+    replay = []
+    for round_no, tag, seq, wait, raw in (
+        (1, 1, FIRST, 0, frame(FIRST, [add(12)])),
+        (2, 2, second, 0, frame(second, [add(500)])),
+        (2, 3, second, 5, ethernet(mold(second + 1, count=0xFFFF))),
+    ):
+        replay.append(f"{round_no} {seq:x} {tag:x} {len(raw):x} {wait} 0 0 " + raw.hex(" "))
+    image, _, effects = simulate(OUT / "coordinated_reset", program.ljust(ITCM_BYTES, b"\0"),
+        bytes(DTCM_BYTES), RESET_PC + len(program) - 4, replay=replay, reset_replay=True)
+    assert struct.unpack_from("<5I", image) == (1, 2, 1, 1, 1)
+    wire = [row for row in effects if row[0] in ("L", "U", "T")]
+    assert [row[0] for row in wire] == ["L", "U", "L", "T"]
+    assert all(int(row[1], 16) == 1 for row in wire)
+    launches = [tuple(int(word, 16) for word in row[1:]) for row in wire if row[0] == "L"]
+    assert [entry[1] for entry in launches] == [FIRST, second]
+    ticket = Ticket(*launches[1][:-1])
+    assert ticket == Ticket(1, second, 1, int.from_bytes(SYMBOLS[500], "little"), ticket.ingress, 0, 104000, 120)
+    timestamps = {int(row[1], 16): int(row[2], 16) for row in effects if row[0] == "F"}
+    assert ticket.ingress == timestamps[2]
+    verify_frame(bytes.fromhex(wire[-1][2]), ticket)
+    print("PASS coordinated reset aborted a partial packet and replay restarted cleanly")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--nm", default="llvm-nm")
@@ -386,6 +447,7 @@ def main():
     cpu_fault_cases()
     packet_fault_counter()
     send_admission_checks()
+    coordinated_reset()
     for scenario in SCENARIOS:
         for seed in args.seeds:
             shared = fixtures(scenario, seed)

@@ -332,6 +332,12 @@ Steps:
 
 **Done when:** the full replay agrees with the oracle, mandatory protocol/ownership/fault regressions pass, and the sustainable simulated operating envelope is measured. Do not label stream-interface timestamps as physical wire latency.
 
+- [x] Verify both complete firmware builds against the frame and strategy oracle, including mixed symbols, filtered traffic, burst overflow, and coordinated reset.
+- [x] Measure accepted RX SOP, descriptor publication and selection, strategy retirement, enqueue, and accepted TX SOP without adding instructions to the firmware.
+- [x] Report per-message latency intervals and retired handler instructions, with sample counts and nearest-rank percentiles.
+- [x] Sweep steady and paired arrivals through saturation. Record the tested lossless envelope, receive drop causes, queue peaks, SEND results, and packet goodput.
+- [x] Pass the full NettSend regression and save the replay inputs and measurements. See the [chunk 11 verification record](chunk11_verification.md).
+
 ## Chunk 12 - Deploy on the board, then run NoC experiments
 
 Depends on: chunk 11 and confirmed board/tool availability. Closes G4 when system evaluation is complete.
@@ -364,8 +370,8 @@ Existing cache commands are listed in the cache report. The table tracks additio
 | `test-rx-system` | Implemented in chunk 8 | Full CPU and MMIO integration, both real-feed firmware builds, telemetry, and fault recovery. |
 | `test-tx` | Implemented in chunk 9 | Serialized SEND, admission priority, immutable queue contents, and invalidation before launch. |
 | `test-tx-serializer` | Implemented in chunk 10 | Ethernet/IPv4/UDP bytes, checksums, launch cancellation, and in-flight transmit behavior under stalls. |
-| `test-e2e` | Chunk 11 | Runtime replay through CPU to independently checked output packets. |
-| `bench-replay` | Chunk 11 | Reproducible latency distributions, load sweeps, drops and queue occupancy. |
+| `test-e2e` | Implemented in chunk 11 | Complete firmware replay, coordinated reset, wire-format checks, and open-loop smoke tests. |
+| `bench-replay` | Implemented in chunk 11 | Full steady and paired load sweeps, stage distributions, drop counts, and queue occupancy. |
 
 Keep targeted tests fast and run the affected complete executable regression at every integration gate. Re-run the preserved cache suite when shared core/memory contracts change. Extend assertions with each boundary: stable stalled transactions, one response per accepted request, unique retirement/release/enqueue, bounded storage access, and reset suppression of side effects.
 
@@ -382,5 +388,6 @@ Keep targeted tests fast and run the affected complete executable regression at 
 - [x] Chunk 8: connect the CPU and MMIO to the receive path and pass the G2 simulation gate with both firmware builds.
 - [x] Chunk 9: implement SEND admission, immutable TX command storage, and the guarded launch interface.
 - [x] Chunk 10: serialize eligible tickets into complete MAC-stream frames and verify launch and completion.
+- [x] Chunk 11: close the G3 simulation gate with checked Ethernet replay and a measured load envelope.
 
-Chunk 11 closes G3 with full-path replay, latency breakdowns, and sustained-load characterization.
+Chunk 12 takes the validated simulation design to the board and measures implemented timing.

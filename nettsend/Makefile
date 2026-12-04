@@ -98,7 +98,8 @@ MMIO_HEX := $(patsubst %.s,%.hex,$(wildcard tests/mmio/*.s))
 .PHONY: all tools fixtures check host riscv asm sim check-verilator check-cache \
 	contract contract-check test-contract test-build test-memory-models test-core-contract lint-core \
 	test-pipeline test-icache test-dcache test-integration lint-tcm lint-pkt-v1 test-elf test-pkt-v1 \
-	lint-ownership test-ownership lint-rx test-rx test-rx-feed lint-rx-system test-rx-system test-tx test-tx-serializer bench test clean
+	lint-ownership test-ownership lint-rx test-rx test-rx-feed lint-rx-system test-rx-system test-tx test-tx-serializer \
+	test-e2e bench-replay bench test clean
 
 all: tools fixtures host riscv asm sim
 
@@ -367,12 +368,15 @@ lint-rx-system: contract-check check-verilator
 		-Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY -Wno-EOFNEWLINE \
 		--top-module nettsend_rx_system $(RX_SYSTEM_SRCS)
 
-test-rx-system: lint-rx-system $(RX_SYSTEM_ELFS)
+$(RX_SYSTEM_DIR)/Vtb_rx_system: $(RX_SYSTEM_SRCS) sim/core_checker.sv sim/tb_rx_system.sv | check-verilator
+	@mkdir -p $(RX_SYSTEM_DIR)
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_rx_system -Mdir $(RX_SYSTEM_DIR) \
+		$(RX_SYSTEM_SRCS) sim/core_checker.sv sim/tb_rx_system.sv
+
+test-rx-system: lint-rx-system $(RX_SYSTEM_ELFS) $(RX_SYSTEM_DIR)/Vtb_rx_system
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_nettsend_mmio -Mdir $(RX_SYSTEM_DIR)/mmio \
 		rtl/pkg/nettsend_v1_pkg.sv rtl/network/rx_pkg.sv rtl/network/nettsend_mmio.sv sim/tb_nettsend_mmio.sv
 	$(RX_SYSTEM_DIR)/mmio/Vtb_nettsend_mmio
-	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_rx_system -Mdir $(RX_SYSTEM_DIR) \
-		$(RX_SYSTEM_SRCS) sim/core_checker.sv sim/tb_rx_system.sv
 	$(PYTHON) tools/test_rx_system.py --nm "$(NM)" --seeds $(RX_SYSTEM_SEEDS)
 
 TX_TEST_DIR := sim/obj_tx
@@ -405,6 +409,24 @@ test-tx-serializer: lint-rx-system
 	  $(PYTHON) tools/test_tx_serializer.py --sim $$dir/Vtb_tx_serializer --width $$width $$options; \
 	done
 
+REPLAY_DIR := sim/obj_replay
+REPLAY_ELFS := $(REPLAY_DIR)/load.elf $(REPLAY_DIR)/custom.elf
+REPLAY_FLAGS := -DNETTSEND_PACKET_V1 -DNETTSEND_ENABLE_SEND -DNETTSEND_REPLAY_MAX_MESSAGES=384
+
+$(REPLAY_DIR)/load.elf: $(RX_SYSTEM_DEPS)
+	@mkdir -p $(REPLAY_DIR)
+	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) -Werror $(REPLAY_FLAGS) sw/start.S sw/rx_replay.c -o $@
+
+$(REPLAY_DIR)/custom.elf: $(RX_SYSTEM_DEPS)
+	@mkdir -p $(REPLAY_DIR)
+	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) -Werror $(REPLAY_FLAGS) -DSPOT_PKT_ISA sw/start.S sw/rx_replay.c -o $@
+
+test-e2e: test-rx-system $(REPLAY_ELFS)
+	$(PYTHON) tools/bench_replay.py --nm "$(NM)" --smoke
+
+bench-replay: lint-rx-system $(REPLAY_ELFS) $(RX_SYSTEM_DIR)/Vtb_rx_system
+	$(PYTHON) tools/bench_replay.py --nm "$(NM)" --verilator "$(VERILATOR)" --cc "$(CC)"
+
 # Legacy full-frame AXI/cache benchmark from main.
 BENCH_DIR := sim/obj_bench
 BENCH_DEPS := sw/tick_bench.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h sw/nettsend_v1.h
@@ -431,7 +453,7 @@ bench: $(BENCH_DIR)/host $(BENCH_DIR)/load.hex $(BENCH_DIR)/custom.hex check-ver
 		$(PIPE_SRCS) $(MEM_SRCS) sim/dram_model.sv sim/core_checker.sv sim/pkt_axis_feeder.sv sim/tb_bench.sv
 	$(PYTHON) tools/run_bench.py --nm "$(NM)" --seeds $(BENCH_SEEDS)
 
-test: test-build test-contract test-memory-models test-core-contract test-elf test-pkt-v1 test-ownership test-rx test-rx-system test-tx test-tx-serializer sim test-pipeline test-icache test-dcache test-integration bench
+test: test-build test-contract test-memory-models test-core-contract test-elf test-pkt-v1 test-ownership test-rx test-e2e test-tx test-tx-serializer sim test-pipeline test-icache test-dcache test-integration bench
 	@echo "PASS all NettSend tests"
 
 clean:
@@ -440,4 +462,4 @@ clean:
 	rm -rf sim/obj sim/obj_pipeline sim/obj_icache sim/obj_dcache sim/obj_integration \
 		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover sim/obj_tcm_bank sim/obj_elf sim/obj_pkt_v1 sim/obj_bench \
 		sim/obj_ownership sim/obj_ownership_odd sim/obj_ownership_wrap sim/obj_owned sim/obj_rx sim/obj_rx_feed \
-		$(RX_SYSTEM_DIR) $(TX_TEST_DIR) $(TX_SERIAL_TEST_DIR)
+		$(RX_SYSTEM_DIR) $(TX_TEST_DIR) $(TX_SERIAL_TEST_DIR) $(REPLAY_DIR)

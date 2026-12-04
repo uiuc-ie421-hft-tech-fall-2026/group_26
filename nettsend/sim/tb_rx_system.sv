@@ -38,6 +38,9 @@ module tb_rx_system;
     core_events_t events;
 
     int effect_fd, trace_fd;
+    int metrics_fd;
+    logic [31:0] decision_addr;
+    bit driver_done, reset_replay;
     int queue_accepts, retired_tickets;
     bit hold_tx, hold_inflight, saw_inflight_fault;
     logic inflight_launched;
@@ -66,6 +69,7 @@ module tb_rx_system;
             saw_inflight_fault = 0;
         end
         else begin
+            if (s_valid && s_ready && s_sop) $fwrite(effect_fd, "F %h %h\n", s_status, timestamp);
             if (hold_inflight && egress_length != 0 && feed_fault != 0 && !saw_inflight_fault) begin
                 saw_inflight_fault = 1;
                 $fwrite(effect_fd, "I %h\n", egress_id);
@@ -119,14 +123,73 @@ module tb_rx_system;
             end
             if (trace.valid) begin
                 if (trace.ticket_enqueue) retired_tickets++;
-                $fwrite(trace_fd, "%0d %h %h %h %h %h %h %h\n", trace.order, trace.pc, trace.inst,
+                if (metrics_fd == 0) $fwrite(trace_fd, "%0d %h %h %h %h %h %h %h\n", trace.order, trace.pc, trace.inst,
                         trace.mem_addr, trace.mem_rmask, trace.mem_wmask, trace.mem_read_data, trace.mem_write_data);
             end
         end
     end
 
+    // Observe accepted operations and retirements without adding work to the firmware.
+    always @(posedge clk) begin : measurement
+        static message_descriptor_t staged[$];
+        static logic [63:0] last_generation;
+        static bit head_seen;
+        static bit boot_armed;
+        static int decisions;
+        message_descriptor_t d;
+        if (rst) begin
+            staged.delete();
+            head_seen = 0;
+            boot_armed = 0;
+            decisions = 0;
+        end else if (metrics_fd != 0) begin
+            if (dut.arm) boot_armed = 1;
+            if (dut.receiver.desc_valid && dut.receiver.desc_ready && !dut.receiver.desc_error)
+                staged.push_back(dut.receiver.descriptor);
+            if (dut.receiver.abort_valid && dut.receiver.abort_ready) staged.delete();
+            if (dut.receiver.commit_valid && dut.receiver.commit_ready) begin
+                if (staged.size() != int'(dut.receiver.group_size)) $fatal(1, "publication measurement lost a descriptor");
+                while (staged.size() != 0) begin
+                    d = staged.pop_front();
+                    $fwrite(metrics_fd, "V %h %h %h %h %h\n",
+                            d.epoch, d.feed_sequence, timestamp, d.ingress_timestamp, d.status);
+                end
+            end
+            d = dut.pkt_context.descriptor;
+            if (dut.pkt_context.valid &&
+                (!head_seen || dut.pkt_context.context_generation != last_generation)) begin
+                head_seen = 1;
+                last_generation = dut.pkt_context.context_generation;
+                $fwrite(metrics_fd, "Q %h %h %h\n", d.epoch, d.feed_sequence, timestamp);
+            end
+            if (dut.pkt_context.valid && dut.registers.accept && dut.mmio_rmask == 4'hf &&
+                dut.mmio_addr == NETTSEND_MMIO_BASE + NETTSEND_REG_STATUS)
+                $fwrite(metrics_fd, "J %h %h %h %h\n", d.epoch, d.feed_sequence, timestamp, armed);
+            if (trace.valid && ((trace.mem_rmask == 4'hf &&
+                 trace.mem_addr == NETTSEND_MMIO_BASE + NETTSEND_REG_MESSAGE_LENGTH) ||
+                 (trace.inst[6:0] == NETTSEND_CUSTOM_OPCODE && trace.inst[14:12] == NETTSEND_PKT_LEN))) begin
+                if (!dut.pkt_context.valid) $fatal(1, "length retired without a current message");
+                $fwrite(metrics_fd, "B %h %h %h %h\n", d.epoch, d.feed_sequence, timestamp, trace.order);
+            end
+            if (boot_armed && trace.valid && trace.mem_wmask == 4'hf &&
+                trace.mem_addr == decision_addr + 32'(decisions * 52)) begin
+                if (!dut.pkt_context.valid) $fatal(1, "strategy marker retired without a current message");
+                $fwrite(metrics_fd, "D %h %h %h %h %h\n",
+                        d.epoch, d.feed_sequence, timestamp, trace.order, trace.mem_write_data);
+                decisions++;
+            end
+            if (dut.transmitter.attempt)
+                $fwrite(metrics_fd, "N %h %h %h %h\n", d.epoch, d.feed_sequence, timestamp, tx_occupancy);
+            if (dut.transmitter.enqueue)
+                $fwrite(metrics_fd, "E %h %h %h %h\n", d.epoch, d.feed_sequence, timestamp, dut.transmitter.next_id);
+            if (dut.pkt_context.valid && dut.pkt_release_valid && dut.pkt_release_ready)
+                $fwrite(metrics_fd, "P %h %h %h\n", d.epoch, d.feed_sequence, timestamp);
+            if (dut.receiver.parser.faults != 0 && feed_fault == 0)
+                $fwrite(metrics_fd, "X %h %h\n", timestamp, dut.receiver.parser.faults);
+        end
+    end
+
     task automatic drive_frame(input int id, input int length, input bit mac_error);
-        $fwrite(effect_fd, "F %h %h\n", id, timestamp);
         for (int offset = 0; offset < length; offset += DATA_BYTES) begin
             s_valid = 1;
             s_sop = offset == 0;
@@ -144,51 +207,81 @@ module tb_rx_system;
         s_valid = 0;
     endtask
 
+    task automatic stage_configuration(input logic [63:0] sequence_no);
+        config_data.first_sequence = sequence_no;
+        config_valid = 1;
+        #1;
+        if (!config_ready) $fatal(1, "disarmed control plane could not stage a sequence");
+        @(negedge clk);
+        config_valid = 0;
+    endtask
+
     task automatic play(input string path);
         int source, round_no, next_round, tag, length, wait_rule, gap, mac;
-        logic [63:0] start_sequence;
+        logic [63:0] start_sequence, pace_base;
         source = $fopen(path, "r");
         if (!source) $fatal(1, "could not open frame replay");
         round_no = 0;
         while ($fscanf(source, "%d %h %h %h %d %d %d",
                        next_round, start_sequence, tag, length, wait_rule, gap, mac) == 7) begin
             if (tag <= 0 || length <= 0 || length > $size(frame_bytes)) $fatal(1, "invalid replay frame dimensions");
+            for (int i = 0; i < length; i++)
+                if ($fscanf(source, "%h", frame_bytes[i]) != 1) $fatal(1, "truncated frame replay");
             if (next_round != round_no) begin
                 if (round_no != 0) begin
-                    while (armed) @(negedge clk);
-                    config_data.first_sequence = start_sequence;
-                    config_valid = 1;
-                    #1;
-                    if (!config_ready) $fatal(1, "disarmed control plane could not stage a new sequence");
-                    @(negedge clk);
-                    config_valid = 0;
+                    if (reset_replay) begin
+                        while (egress_length == 0) @(negedge clk);
+                        if (!tx_busy || packets_completed != 0) $fatal(1, "reset missed the partial packet");
+                        $fwrite(effect_fd, "U %h\n", egress_id);
+                        rst = 1;
+                        repeat (3) @(negedge clk);
+                        if (m_valid || tx_busy || occupancy != 0 || tx_occupancy != 0 || armed || configured ||
+                            dut.capture_stats.frames != 0 || dut.send_successes != 0 || dut.registers.tx_packets != 0)
+                            $fatal(1, "coordinated reset retained active work");
+                        rst = 0;
+                    end else
+                        while (armed) @(negedge clk);
+                    stage_configuration(start_sequence);
                 end
                 while (!armed) @(negedge clk);
                 if (expected_sequence != start_sequence) $fatal(1, "RESYNC applied the wrong staged sequence");
                 round_no = next_round;
+                pace_base = timestamp;
             end
-            if (wait_rule != 0) begin
+            if (wait_rule == 4) begin
+                // Absolute offered-load schedule. Faults and queue pressure do not pause the source.
+                while (timestamp - pace_base < 64'(gap)) @(negedge clk);
+                if (timestamp - pace_base != 64'(gap)) $fatal(1, "offered frame overlapped a prior beat");
+            end else if (wait_rule == 5) begin
+                // Shutdown marker is outside the offered-load window.
+                #1;
+                while (rx_busy || occupancy != 0 || tx_busy || tx_occupancy != 0 ||
+                       dut.receiver.capture_fault != 0) @(negedge clk);
+                if (feed_fault != 0) continue;
+                if (!armed) $fatal(1, "feed closed before the shutdown marker");
+            end else if (wait_rule != 0) begin
                 #1;
                 while (rx_busy || (wait_rule >= 2 && occupancy != 0) ||
                        (wait_rule == 3 && egress_length == 0)) @(negedge clk);
             end
-            repeat (gap) @(negedge clk);
-            for (int i = 0; i < length; i++)
-                if ($fscanf(source, "%h", frame_bytes[i]) != 1) $fatal(1, "truncated frame replay");
+            if (wait_rule < 4) repeat (gap) @(negedge clk);
             drive_frame(tag, length, mac != 0);
         end
         $fclose(source);
+        driver_done = 1;
     endtask
 
     initial begin : run
-        string itcm_path, dtcm_path, dump_path, effect_path, trace_path, fixture_path;
+        string itcm_path, dtcm_path, dump_path, effect_path, trace_path, fixture_path, metrics_path;
         logic [31:0] exit_pc, fault_address, expected_fault_pc;
-        int expect_fault;
+        int expect_fault, timeout_cycles;
         bit replay_requested, finished;
         rst = 1;
         s_valid = 0;
         config_valid = 0;
         finished = 0;
+        metrics_fd = 0;
+        reset_replay = $test$plusargs("RESET_REPLAY");
         hold_tx = $test$plusargs("HOLD_TX");
         hold_inflight = $test$plusargs("HOLD_INFLIGHT");
         if (!$value$plusargs("ITCM=%s", itcm_path) || !$value$plusargs("DTCM=%s", dtcm_path) ||
@@ -202,6 +295,14 @@ module tb_rx_system;
                 $fatal(1, "missing expected architectural fault details");
         end
         replay_requested = $value$plusargs("FRAMES=%s", fixture_path);
+        driver_done = !replay_requested;
+        timeout_cycles = 200000;
+        void'($value$plusargs("MAX_CYCLES=%d", timeout_cycles));
+        if ($value$plusargs("METRICS=%s", metrics_path)) begin
+            metrics_fd = $fopen(metrics_path, "w");
+            if (metrics_fd == 0 || !$value$plusargs("DECISION_ADDR=%h", decision_addr))
+                $fatal(1, "missing benchmark output or decision address");
+        end
         $readmemh(itcm_path, dut.cpu.itcm.words);
         $readmemh(dtcm_path, dut.cpu.dtcm.words);
         trace_fd = $fopen(trace_path, "w");
@@ -217,17 +318,13 @@ module tb_rx_system;
         config_symbols[2] = '0;
         repeat (3) @(negedge clk);
         rst = 0;
-        config_valid = 1;
-        #1;
-        if (!config_ready || armed || configured) $fatal(1, "reset or configuration staging state was wrong");
-        @(negedge clk);
-        config_valid = 0;
+        stage_configuration(config_data.first_sequence);
         if (configured || armed || epoch != 0) $fatal(1, "configuration applied before RESYNC");
         if (replay_requested) fork
             play(fixture_path);
         join_none
 
-        repeat (200000) begin
+        repeat (timeout_cycles) begin
             @(negedge clk);
             if (armed && config_ready) $fatal(1, "live armed feed accepted staged configuration");
             if (halted) begin
@@ -239,22 +336,37 @@ module tb_rx_system;
                 finished = 1;
                 break;
             end
-            if (trace.valid && trace.pc == exit_pc) begin
+            if (!finished && trace.valid && trace.pc == exit_pc) begin
                 if (trace.inst != 32'h0000006f || expect_fault != 0 || dut.cpu.cpu_pipeline_i.regfile.data[10] != 0)
                     $fatal(1, "unexpected firmware exit status %h", dut.cpu.cpu_pipeline_i.regfile.data[10]);
                 // Allow the monitor to observe the exit retirement.
                 @(negedge clk);
-                if (replay_requested && (occupancy != 0 || tx_occupancy != 0 || armed || rx_busy || tx_busy ||
-                                         egress_length != 0 || dut.pkt_context.valid))
+                if (metrics_fd == 0 && replay_requested &&
+                    (occupancy != 0 || tx_occupancy != 0 || armed || rx_busy || tx_busy ||
+                     egress_length != 0 || dut.pkt_context.valid))
                     $fatal(1, "receive work escaped the replay");
                 $display("PASS system ELF exit pc=%h cycles=%0d retired=%0d", exit_pc, cycle_count, instret_count);
                 finished = 1;
-                break;
+                if (metrics_fd == 0) break;
             end
+            if (finished && driver_done && !rx_busy && !tx_busy && dut.receiver.capture_fault == 0) break;
         end
-        if (!finished) $fatal(1, "timeout waiting for system result");
+        if (!finished || (metrics_fd != 0 && (!driver_done || rx_busy || tx_busy)))
+            $fatal(1, "timeout waiting for system result");
         if (hold_inflight && !saw_inflight_fault) $fatal(1, "feed fault missed the stalled in-flight packet");
         if (queue_accepts != retired_tickets) $fatal(1, "queue accepted commands without matching SEND retirement");
+        if (metrics_fd != 0) begin
+            if (armed || occupancy != 0 || tx_occupancy != 0 || egress_length != 0 ||
+                dut.registers.tx_packets != 64'(packets_completed))
+                $fatal(1, "benchmark ended with outstanding work or TX counter mismatch");
+            $fwrite(metrics_fd, "Z %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h\n",
+                timestamp, feed_fault, expected_sequence, dut.capture_stats.frames, dut.capture_stats.captured,
+                dut.capture_stats.overflow, dut.feed_stats.overflow, dut.feed_stats.accepted_frames,
+                dut.feed_stats.messages_admitted, dut.feed_stats.messages_filtered, dut.registers.releases,
+                dut.send_successes, dut.send_rejections, dut.registers.tx_packets, observed_high_water,
+                observed_tx_high_water, dut.feed_stats.end_sessions);
+            $fclose(metrics_fd);
+        end
         $fclose(trace_fd);
         $fclose(effect_fd);
         $writememh(dump_path, dut.cpu.dtcm.words);

@@ -1,6 +1,11 @@
+#include <stddef.h>
 #include <stdint.h>
 
 #include "pkt.h"
+
+#ifndef NETTSEND_REPLAY_MAX_MESSAGES
+#define NETTSEND_REPLAY_MAX_MESSAGES 64
+#endif
 
 enum {
     ADD_TYPE = 0,
@@ -9,7 +14,7 @@ enum {
     ADD_PRICE = 32,
     ADD_LENGTH = 36,
     MAX_ROUNDS = 2,
-    MAX_MESSAGES = 64,
+    MAX_MESSAGES = NETTSEND_REPLAY_MAX_MESSAGES,
     TELEMETRY_WORDS = (NETTSEND_REG_TELEM_TX_QUEUE_HIGH_WATER_HI - NETTSEND_REG_TELEM_RX_FRAMES_LO) / 4 + 1
 };
 
@@ -20,6 +25,9 @@ typedef struct {
     uint32_t type_locate, side, shares, price, staged_quantity;
     uint32_t send_result, send_reason;
 } ReplayMessage;
+
+_Static_assert(sizeof(ReplayMessage) == 52 && offsetof(ReplayMessage, staged_quantity) == 40,
+               "replay record layout used by the measurement harness");
 
 typedef struct {
     uint32_t fault, epoch, status, messages, cycles, instructions;
@@ -79,15 +87,18 @@ static int consume_message(void)
     uint32_t status = pkt_status_word();
     if ((status & NETTSEND_STATUS_READ_FAULT) || (side != 'B' && side != 'S'))
         return 1;
-    record->staged_quantity = 0;
     record->send_result = 0;
     record->send_reason = 0;
+    uint32_t quantity = 0;
     if ((status & NETTSEND_STATUS_ARMED) && side == 'S' && shares >= 100 && price > 0 && price <= 105000) {
-        uint32_t quantity = shares < 150 ? shares : 150;
+        quantity = shares < 150 ? shares : 150;
         reg_write(NETTSEND_REG_TICKET_SIDE, NETTSEND_SIDE_BUY);
         reg_write(NETTSEND_REG_TICKET_PRICE, price);
         reg_write(NETTSEND_REG_TICKET_QUANTITY, quantity);
-        record->staged_quantity = quantity;
+    }
+    // The retirement of this single decision store marks strategy completion.
+    record->staged_quantity = quantity;
+    if (quantity != 0) {
         record->send_result = net_send();
         record->send_reason = reg_read(NETTSEND_REG_SEND_REASON);
     }
