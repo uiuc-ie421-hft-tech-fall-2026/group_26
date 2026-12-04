@@ -73,7 +73,6 @@ module dram_model #(
     endtask
 
     initial begin
-        rng = (seed == 0) ? 1 : seed;
         for (int i = 0; i < 65536; i++) hi_lines[i] = '0;
         for (int i = 0; i < 32768; i++) lo_lines[i] = '0;
     end
@@ -88,6 +87,7 @@ module dram_model #(
 
     always_ff @(posedge clk) begin
         if (rst) begin
+            rng = (seed == 0) ? 1 : seed;
             st <= IDLE;
             dram_ready  <= 1'b1;
             dram_rvalid <= 1'b0;

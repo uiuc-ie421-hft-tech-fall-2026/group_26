@@ -1,6 +1,13 @@
 module cpu_pipeline
 import rv32i_types::*;
-(
+import nettsend_v1_pkg::*;
+#(
+    parameter logic [63:0] CYCLE_RESET_VALUE = 64'd0,
+    parameter logic [63:0] INSTRET_RESET_VALUE = 64'd0,
+    parameter bit PACKET_V1 = 0,
+    parameter bit EXTERNAL_MMIO = 0,
+    parameter bit ENABLE_SEND = 0
+) (
     input   logic           clk,
     input   logic           rst,
 
@@ -8,6 +15,7 @@ import rv32i_types::*;
     output  logic   [3:0]   imem_rmask,
     input   logic   [31:0]  imem_rdata,
     input   logic           imem_resp,
+    input   logic           imem_error,
 
     output  logic   [31:0]  dmem_addr,
     output  logic   [3:0]   dmem_rmask,
@@ -15,17 +23,43 @@ import rv32i_types::*;
     input   logic   [31:0]  dmem_rdata,
     output  logic   [31:0]  dmem_wdata,
     input   logic           dmem_resp,
+    input   logic           dmem_error,
 
     input   logic           pkt_valid,
     input   logic   [15:0]  pkt_len,
     output  logic           pkt_pop,
     output  logic   [15:0]  pkt_addr,
-    input   logic   [31:0]  pkt_rdata
+    input   logic   [31:0]  pkt_rdata,
+
+    input   message_context_t pkt_context,
+    output  logic           pkt_release_valid,
+    input   logic           pkt_release_ready,
+    output  release_request_t pkt_release,
+    output  logic           pkt_req_valid,
+    input   logic           pkt_req_ready,
+    output  pkt_request_t   pkt_req,
+    input   logic           pkt_rsp_valid,
+    output  logic           pkt_rsp_ready,
+    input   pkt_response_t  pkt_rsp,
+    output  pkt_fault_t     pkt_read_fault,
+    output  logic [31:0]    pkt_status,
+    input   ticket_staging_t ticket_staging,
+    output  logic          send_valid,
+    input   logic          send_ready,
+    output  send_request_t send_req,
+    input   logic          send_rsp_valid,
+    output  logic          send_rsp_ready,
+    input   send_response_t send_rsp,
+
+    output  logic           halted,
+    output  logic   [2:0]   fault_code,
+    output  logic   [31:0]  fault_pc, fault_inst, fault_value,
+    output  logic   [63:0]  cycle_count, instret_count,
+    output  core_trace_t    trace,
+    output  core_events_t   events
 );
 
     logic   [63:0]  order;
-    logic   [63:0]  cycle_ctr;
-    logic   [63:0]  instret_ctr;
 
     logic           commit;
     logic   [31:0]  pc;
@@ -51,7 +85,7 @@ import rv32i_types::*;
         .*
     );
 
-    if_id_stage_reg_t  if_id_reg,  if_id_reg_next;
+    if_id_stage_reg_t  if_id_reg;
     id_ex_stage_reg_t  id_ex_reg,  id_ex_reg_next;
     ex_mem_stage_reg_t ex_mem_reg, ex_mem_reg_next;
     mem_wb_stage_reg_t mem_wb_reg, mem_wb_reg_next;
@@ -65,6 +99,13 @@ import rv32i_types::*;
     logic id_fire;
     logic load_use_hazard;
     logic redirect;
+    logic ex_hold, serial_wait, fault_pending;
+    logic ex_candidate, ex_fault_now, mem_fault_now, fault_event;
+    logic [2:0] ex_fault;
+    logic [31:0] ex_fault_value;
+    logic uses_rs1_id, uses_rs2_id;
+    logic skid_error;
+
 
     // ------------------------------------------------------------------
     // Fetch request / skid
@@ -77,14 +118,213 @@ import rv32i_types::*;
     logic [31:0] skid_pc;
     logic [63:0] skid_order;
 
-    logic        fetch_accept;   // IF/ID can take a new instruction
-    logic        imem_issue;     // presenting a fetch this cycle
     logic        resp_take;      // a response that is not dropped
 
-    assign mem_busy = ex_mem_reg.valid && (ex_mem_reg.mem_read || ex_mem_reg.mem_write) && !dmem_resp;
-    assign mem_fire = ex_mem_reg.valid && !mem_busy;
-    // EX fires when it has a valid instr and MEM can accept a new one
-    assign ex_fire  = id_ex_reg.valid && !mem_busy;
+    // Both load paths use one controller and message backend. MEM has priority
+    // over EX, so custom reads cannot overtake an older load/store or its fault.
+    localparam logic [31:0] PACKET_VIEW_BASE = 32'haaab7000;
+    logic memory_op, view_hit, view_read, metadata_hit;
+    logic mem_response, mem_error;
+    logic [31:0] mem_read_data, metadata_data;
+    logic packet_ex, packet_wait, packet_start, packet_consume, packet_done;
+    logic [31:0] packet_data, packet_offset;
+    logic packet_stale;
+    pkt_width_t packet_width;
+    pkt_fault_t packet_fault;
+    logic release_ex, release_wait, release_pending, release_occupied;
+    logic release_mismatch, release_accept, release_offer_empty;
+    release_request_t held_release;
+    logic send_ex, send_wait, send_complete, send_bad_response;
+
+    assign release_ex = PACKET_V1 && id_ex_reg.valid &&
+                        id_ex_reg.inst[6:0] == op_b_pkt && id_ex_reg.funct3 == pkt_f3_pop &&
+                        id_ex_reg.fault == NETTSEND_CORE_OK;
+    assign release_mismatch = release_pending &&
+                              (pkt_context.context_generation != pkt_release.context_generation ||
+                               pkt_context.valid != release_occupied);
+    // Expose an empty POP in its first eligible cycle so a producer can
+    // order concurrent publication after the no-op rather than stale its token.
+    assign release_offer_empty = release_ex && !release_pending && !serial_wait &&
+                                 !mem_fault_now && !pkt_context.valid;
+    assign pkt_release = release_pending ? held_release :
+                         '{context_generation: pkt_context.context_generation};
+    assign pkt_release_valid = !rst && !halted && !fault_pending &&
+                               (release_pending || release_offer_empty) && !release_mismatch;
+    assign release_accept = pkt_release_valid && pkt_release_ready;
+    assign release_wait = release_ex && !release_accept && !release_mismatch;
+
+    // A serialized side effect owns EX until its completion.
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            release_pending <= 0;
+            release_occupied <= 0;
+            held_release <= '0;
+        end else if (release_pending) begin
+            if (release_accept || release_mismatch)
+                release_pending <= 0;
+        end else if (release_ex && !serial_wait && !halted && !fault_pending && !mem_fault_now) begin
+            release_pending <= !release_accept;
+            release_occupied <= pkt_context.valid;
+            held_release.context_generation <= pkt_context.context_generation;
+        end
+    end
+
+    assign send_ex = PACKET_V1 && ENABLE_SEND && id_ex_reg.valid &&
+                     id_ex_reg.inst[6:0] == op_b_pkt && id_ex_reg.funct3 == NETTSEND_NET_SEND &&
+                     id_ex_reg.fault == NETTSEND_CORE_OK;
+    assign send_complete = send_rsp_valid && send_rsp_ready;
+    assign send_wait = send_ex && !send_complete;
+    assign send_bad_response = send_complete &&
+        (send_rsp.context_generation != send_req.context_generation ||
+         send_rsp.reason > NETTSEND_SEND_DUPLICATE || send_rsp.success != (send_rsp.reason == NETTSEND_SEND_OK));
+
+    if (PACKET_V1 && ENABLE_SEND) begin : gen_send
+        typedef enum logic [1:0] {IDLE, REQUEST, RESPONSE} send_state_t;
+        send_state_t send_state;
+
+        assign send_valid = !rst && send_state == REQUEST;
+        assign send_rsp_ready = !rst && send_state == RESPONSE;
+
+        always_ff @(posedge clk) begin
+            if (rst) begin
+                send_state <= IDLE;
+                send_req <= '0;
+            end else case (send_state)
+                IDLE: if (send_ex && !serial_wait && !mem_fault_now && !halted && !fault_pending) begin
+                    send_req <= '{context_generation: pkt_context.context_generation, staging: ticket_staging};
+                    send_state <= REQUEST;
+                end
+                REQUEST: if (send_ready) send_state <= RESPONSE;
+                RESPONSE: if (send_rsp_valid) send_state <= IDLE;
+                default: send_state <= IDLE;
+            endcase
+        end
+
+`ifndef SYNTHESIS
+        assert property (@(posedge clk) disable iff (rst) send_valid && !send_ready |=> send_valid && $stable(send_req))
+            else $fatal(1, "SEND request changed under backpressure");
+        assert property (@(posedge clk) disable iff (rst) (send_valid || send_rsp_ready) |-> send_ex && !serial_wait)
+            else $fatal(1, "SEND escaped its serialized execute instruction");
+`endif
+    end else begin : gen_no_send
+        assign send_valid = 0;
+        assign send_rsp_ready = 0;
+        assign send_req = '0;
+    end
+
+    assign memory_op = ex_mem_reg.valid && (ex_mem_reg.mem_read || ex_mem_reg.mem_write);
+    assign view_hit = PACKET_V1 && memory_op &&
+                      (ex_mem_reg.mem_addr - PACKET_VIEW_BASE) < NETTSEND_FRAME_SLOT_BYTES;
+    assign view_read = view_hit && ex_mem_reg.mem_read;
+    assign metadata_hit = PACKET_V1 && !EXTERNAL_MMIO && memory_op &&
+                          ex_mem_reg.mem_addr inside {NETTSEND_MMIO_BASE + NETTSEND_REG_ISA_VERSION,
+                          NETTSEND_MMIO_BASE + NETTSEND_REG_STATUS, NETTSEND_MMIO_BASE + NETTSEND_REG_MESSAGE_LENGTH,
+                          NETTSEND_MMIO_BASE + NETTSEND_REG_SEQUENCE_LO,
+                          NETTSEND_MMIO_BASE + NETTSEND_REG_SEQUENCE_HI,
+                          NETTSEND_MMIO_BASE + NETTSEND_REG_INGRESS_TIMESTAMP_LO,
+                          NETTSEND_MMIO_BASE + NETTSEND_REG_INGRESS_TIMESTAMP_HI};
+
+    assign packet_ex = PACKET_V1 && id_ex_reg.valid &&
+                       id_ex_reg.inst[6:0] == op_b_pkt && id_ex_reg.funct3 <= pkt_f3_lw &&
+                       id_ex_reg.fault == NETTSEND_CORE_OK;
+    assign packet_wait = packet_ex && (view_read || !packet_done);
+    assign packet_start = !rst && !fault_pending && !halted &&
+                          (view_read || (packet_ex && !mem_busy && !mem_fault_now));
+    assign packet_consume = !rst && (view_read || packet_ex) && packet_done;
+    assign packet_stale = packet_fault == NETTSEND_READ_STALE;
+
+    always_comb begin
+        if (view_read) begin
+            case (ex_mem_reg.funct3)
+                load_f3_lb, load_f3_lbu: packet_width = NETTSEND_WIDTH_BYTE;
+                load_f3_lh, load_f3_lhu: packet_width = NETTSEND_WIDTH_HALF;
+                default: packet_width = NETTSEND_WIDTH_WORD;
+            endcase
+        end else begin
+            case (id_ex_reg.funct3)
+                pkt_f3_lb: packet_width = NETTSEND_WIDTH_BYTE;
+                pkt_f3_lh: packet_width = NETTSEND_WIDTH_HALF;
+                default: packet_width = NETTSEND_WIDTH_WORD;
+            endcase
+        end
+    end
+
+    if (PACKET_V1) begin : gen_packet_v1
+        pkt_exec controller (
+            .clk(clk), .rst(rst), .start(packet_start), .consume(packet_consume),
+            .release_complete(release_accept && pkt_context.valid),
+            .base_offset(view_read ? ex_mem_reg.mem_eff_addr - PACKET_VIEW_BASE : forwarded_rs1),
+            .displacement(view_read ? 32'd0 : id_ex_reg.imm), .width(packet_width),
+            .pkt_context(pkt_context),
+            .req_valid(pkt_req_valid), .req_ready(pkt_req_ready), .req(pkt_req),
+            .rsp_valid(pkt_rsp_valid), .rsp_ready(pkt_rsp_ready), .rsp(pkt_rsp),
+            .done(packet_done), .data(packet_data), .offset(packet_offset),
+            .fault(packet_fault), .sticky_fault(pkt_read_fault)
+        );
+        assign pkt_status = (pkt_context.valid ? NETTSEND_STATUS_MESSAGE_VALID : 32'd0) |
+                            (pkt_read_fault != NETTSEND_READ_OK ? NETTSEND_STATUS_READ_FAULT : 32'd0);
+    end else begin : gen_legacy_packet
+        assign pkt_req_valid = 0;
+        assign pkt_req = '0;
+        assign pkt_rsp_ready = 0;
+        assign packet_done = 0;
+        assign packet_data = 0;
+        assign packet_offset = 0;
+        assign packet_fault = NETTSEND_READ_OK;
+        assign pkt_read_fault = NETTSEND_READ_OK;
+        assign pkt_status = 0;
+    end
+
+    always_comb begin
+        case (ex_mem_reg.mem_addr - NETTSEND_MMIO_BASE)
+            NETTSEND_REG_ISA_VERSION: metadata_data = NETTSEND_ISA_VERSION;
+            NETTSEND_REG_STATUS: metadata_data = pkt_status;
+            NETTSEND_REG_MESSAGE_LENGTH:
+                metadata_data = pkt_context.valid ? {16'd0, pkt_context.descriptor.message_length} : 32'd0;
+            NETTSEND_REG_SEQUENCE_LO:
+                metadata_data = pkt_context.valid ? pkt_context.descriptor.feed_sequence[31:0] : 32'd0;
+            NETTSEND_REG_SEQUENCE_HI:
+                metadata_data = pkt_context.valid ? pkt_context.descriptor.feed_sequence[63:32] : 32'd0;
+            NETTSEND_REG_INGRESS_TIMESTAMP_LO:
+                metadata_data = pkt_context.valid ? pkt_context.descriptor.ingress_timestamp[31:0] : 32'd0;
+            NETTSEND_REG_INGRESS_TIMESTAMP_HI:
+                metadata_data = pkt_context.valid ? pkt_context.descriptor.ingress_timestamp[63:32] : 32'd0;
+            default: metadata_data = 0;
+        endcase
+    end
+
+    always_comb begin
+        if (view_read) begin
+            // Restore the CPU's little-endian byte lanes from the shared
+            // response. Inactive lanes are zero and never access the backend.
+            case (packet_width)
+                NETTSEND_WIDTH_BYTE:
+                    mem_read_data = {24'd0, packet_data[7:0]} << (8 * ex_mem_reg.mem_eff_addr[1:0]);
+                NETTSEND_WIDTH_HALF:
+                    mem_read_data = {16'd0, packet_data[7:0], packet_data[15:8]} << (16 * ex_mem_reg.mem_eff_addr[1]);
+                default:
+                    mem_read_data = {packet_data[7:0], packet_data[15:8], packet_data[23:16], packet_data[31:24]};
+            endcase
+        end else begin
+            mem_read_data = metadata_hit ? metadata_data : dmem_rdata;
+        end
+    end
+    assign mem_response = view_read ? packet_done : (view_hit || metadata_hit || dmem_resp);
+    assign mem_error = view_read ? packet_stale :
+                       (view_hit || (metadata_hit ? ex_mem_reg.mem_rmask != 4'hf : dmem_error));
+
+    assign mem_busy = ex_mem_reg.valid && (ex_mem_reg.mem_read || ex_mem_reg.mem_write) && !mem_response;
+    assign mem_fault_now = !rst && ex_mem_reg.valid &&
+        (ex_mem_reg.mem_read || ex_mem_reg.mem_write) && mem_response && mem_error;
+    assign mem_fire = !rst && ex_mem_reg.valid && !mem_busy && !mem_fault_now;
+    // Counter reads/FENCE see all older architectural completions. MEM/WB still drain.
+    assign serial_wait = id_ex_reg.valid && id_ex_reg.serializing &&
+                         (ex_mem_reg.valid || mem_wb_reg.valid);
+    assign ex_hold = mem_busy || serial_wait || packet_wait || release_wait || send_wait;
+    assign ex_candidate = !rst && !fault_pending && !halted && id_ex_reg.valid && !ex_hold;
+    assign ex_fault_now = ex_candidate && (ex_fault != NETTSEND_CORE_OK) && !mem_fault_now;
+    assign fault_event = mem_fault_now || ex_fault_now;
+    assign ex_fire = ex_candidate && !fault_event;
     assign redirect = ex_fire && branch_taken;
 
     // Load-use: ID uses rd of a load currently in EX that will fire into MEM
@@ -92,27 +332,24 @@ import rv32i_types::*;
         load_use_hazard = 1'b0;
         if (id_ex_reg.valid && id_ex_reg.mem_read && if_id_reg.valid && !mem_busy) begin
             if (id_ex_reg.rd != 5'd0) begin
-                if ((id_ex_reg.rd == if_id_reg.inst[19:15]) ||
-                    (id_ex_reg.rd == if_id_reg.inst[24:20]))
+                if ((uses_rs1_id && id_ex_reg.rd == if_id_reg.inst[19:15]) ||
+                    (uses_rs2_id && id_ex_reg.rd == if_id_reg.inst[24:20]))
                     load_use_hazard = 1'b1;
             end
         end
     end
 
     // ID fires into EX when EX can accept and no load-use bubble needed
-    assign id_fire = if_id_reg.valid && !mem_busy && !load_use_hazard && !redirect;
+    assign id_fire = !rst && !fault_pending && !fault_event && !halted &&
+                     if_id_reg.valid && !ex_hold && !load_use_hazard && !redirect;
 
-    // IF/ID can accept when empty, or when ID is firing (vacating), and not redirecting
-    assign fetch_accept = (!if_id_reg.valid || id_fire) && !redirect;
-
-    assign resp_take = imem_resp && fetch_pending && !drop_resp;
+    assign resp_take = imem_resp && fetch_pending && !drop_resp &&
+                       !fault_pending && !fault_event && !halted;
 
     always_ff @(posedge clk) begin
         if (rst) begin
             pc            <= 32'haaaaa000;
             order         <= '0;
-            cycle_ctr     <= '0;
-            instret_ctr   <= '0;
             fetch_pending <= 1'b0;
             fetch_addr    <= 32'haaaaa000;
             drop_resp     <= 1'b0;
@@ -120,15 +357,12 @@ import rv32i_types::*;
             skid_inst     <= '0;
             skid_pc       <= '0;
             skid_order    <= '0;
+            skid_error    <= 1'b0;
             if_id_reg     <= '0;
             id_ex_reg     <= '0;
             ex_mem_reg    <= '0;
             mem_wb_reg    <= '0;
         end else begin
-            cycle_ctr <= cycle_ctr + 64'd1;
-            if (mem_wb_reg.valid)
-                instret_ctr <= instret_ctr + 64'd1;
-
             // ----------------------------------------------------------
             // MEM / WB
             // ----------------------------------------------------------
@@ -151,7 +385,7 @@ import rv32i_types::*;
             // else hold ex_mem_reg (ownership of outstanding mem op)
 
             // Refresh EX operands while held (producer may pass WB)
-            if (id_ex_reg.valid && mem_busy) begin
+            if (id_ex_reg.valid && ex_hold) begin
                 id_ex_reg.rs1_data <= forwarded_rs1_held;
                 id_ex_reg.rs2_data <= forwarded_rs2_held;
             end
@@ -161,7 +395,7 @@ import rv32i_types::*;
             // ----------------------------------------------------------
             if (redirect) begin
                 id_ex_reg <= '0;
-            end else if (!mem_busy) begin
+            end else if (!ex_hold) begin
                 if (load_use_hazard) begin
                     id_ex_reg <= '0; // bubble
                 end else if (id_fire) begin
@@ -194,18 +428,21 @@ import rv32i_types::*;
                 if (skid_valid && (id_fire || !if_id_reg.valid)) begin
                     if_id_reg.valid <= 1'b1;
                     if_id_reg.inst  <= skid_inst;
+                    if_id_reg.fetch_error <= skid_error;
                     if_id_reg.pc    <= skid_pc;
                     if_id_reg.order <= skid_order;
                     skid_valid      <= 1'b0;
                 end else if (resp_take) begin
                     if (id_fire || !if_id_reg.valid) begin
                         if_id_reg.valid <= 1'b1;
-                        if_id_reg.inst  <= imem_rdata;
+                        if_id_reg.inst  <= imem_error ? 32'd0 : imem_rdata;
+                        if_id_reg.fetch_error <= imem_error;
                         if_id_reg.pc    <= fetch_addr;
                         if_id_reg.order <= order;
                     end else if (!skid_valid) begin
                         skid_valid <= 1'b1;
-                        skid_inst  <= imem_rdata;
+                        skid_inst  <= imem_error ? 32'd0 : imem_rdata;
+                        skid_error <= imem_error;
                         skid_pc    <= fetch_addr;
                         skid_order <= order;
                     end
@@ -219,10 +456,25 @@ import rv32i_types::*;
 
                 // Launch a new fetch only when idle (no pending, no skid)
                 // Use post-response PC: if we accepted a resp this cycle, wait.
-                if (!fetch_pending && !skid_valid && !resp_take && !drop_resp &&
+                if (!fault_pending && !fault_event && !halted &&
+                    !fetch_pending && !skid_valid && !resp_take && !drop_resp &&
                     (!if_id_reg.valid || id_fire)) begin
                     fetch_pending <= 1'b1;
                     fetch_addr    <= pc;
+                end
+            end
+            // A fault kills its instruction and all younger work. Older MEM/WB
+            // completions continue draining, so the halt is architecturally precise.
+            if (fault_pending || fault_event || halted) begin
+                if_id_reg <= '0;
+                id_ex_reg <= '0;
+                skid_valid <= 1'b0;
+                ex_mem_reg <= '0;
+                if (fetch_pending && !imem_resp)
+                    drop_resp <= 1'b1;
+                else begin
+                    fetch_pending <= 1'b0;
+                    drop_resp <= 1'b0;
                 end
             end
         end
@@ -232,9 +484,8 @@ import rv32i_types::*;
     // memory does not latch the same address as a second request (contract: a
     // request still visible in the resp cycle is a *new* request).
     always_comb begin
-        imem_issue = 1'b0;
         imem_addr  = fetch_pending ? fetch_addr : pc;
-        if (fetch_pending && !(imem_resp && !drop_resp))
+        if (!rst && fetch_pending && !imem_resp)
             imem_rmask = 4'hf;
         else
             imem_rmask = 4'h0;
@@ -262,6 +513,9 @@ import rv32i_types::*;
     logic [2:0] cmpop_id;
     logic use_cmp_id;
     logic mem_read_id, mem_write_id;
+    logic [2:0] fault_id;
+    logic csr_read_id, serializing_id;
+
 
     always_comb begin
         imm_id = '0;
@@ -359,13 +613,74 @@ import rv32i_types::*;
                 alu_m2_sel_id = imm_out;
                 regfile_we_id = (funct3 != pkt_f3_pop);
             end
-            op_b_system: begin
-                // csrrs rd, csr, x0 only; other SYSTEM encodings are nops
-                if (funct3 == 3'b010 && rs1_s == 5'd0)
-                    regfile_we_id = 1'b1;
-            end
             default: ;
         endcase
+
+        // Validate the complete encoding before any instruction may have effects.
+        fault_id = NETTSEND_CORE_OK;
+        csr_read_id = 1'b0;
+        serializing_id = 1'b0;
+        uses_rs1_id = 1'b0;
+        uses_rs2_id = 1'b0;
+        unique case (opcode)
+            op_b_lui, op_b_auipc, op_b_jal: ;
+            op_b_jalr: begin
+                uses_rs1_id = 1'b1;
+                if (funct3 != 0) fault_id = NETTSEND_CORE_ILLEGAL_INSTRUCTION;
+            end
+            op_b_br: begin
+                uses_rs1_id = 1'b1; uses_rs2_id = 1'b1;
+                if (!(funct3 inside {3'd0,3'd1,3'd4,3'd5,3'd6,3'd7}))
+                    fault_id = NETTSEND_CORE_ILLEGAL_INSTRUCTION;
+            end
+            op_b_imm: begin
+                uses_rs1_id = 1'b1;
+                if ((funct3 == 1 && funct7 != 0) ||
+                    (funct3 == 5 && !(funct7 inside {7'h00,7'h20})))
+                    fault_id = NETTSEND_CORE_ILLEGAL_INSTRUCTION;
+            end
+            op_b_reg: begin
+                uses_rs1_id = 1'b1; uses_rs2_id = 1'b1;
+                if (!(funct7 == 0 || (funct7 == 7'h20 && funct3 inside {3'd0,3'd5})))
+                    fault_id = NETTSEND_CORE_ILLEGAL_INSTRUCTION;
+            end
+            op_b_load: begin
+                uses_rs1_id = 1'b1;
+                if (!(funct3 inside {3'd0,3'd1,3'd2,3'd4,3'd5}))
+                    fault_id = NETTSEND_CORE_ILLEGAL_INSTRUCTION;
+            end
+            op_b_store: begin
+                uses_rs1_id = 1'b1; uses_rs2_id = 1'b1;
+                if (!(funct3 inside {3'd0,3'd1,3'd2})) fault_id = NETTSEND_CORE_ILLEGAL_INSTRUCTION;
+            end
+            op_b_pkt: begin
+                uses_rs1_id = (funct3 <= 2);
+                serializing_id = PACKET_V1 && funct3 inside {NETTSEND_PKT_POP, NETTSEND_NET_SEND};
+                if (funct3 > (PACKET_V1 && ENABLE_SEND ? NETTSEND_NET_SEND : NETTSEND_PKT_POP) ||
+                    (funct3 >= 3 && (rs1_s != 0 || i_imm != 0)) ||
+                    (funct3 == 5 && if_id_reg.inst[11:7] != 0))
+                    fault_id = NETTSEND_CORE_ILLEGAL_INSTRUCTION;
+            end
+            op_b_fence: begin
+                // Ordinary FENCE is a conservative pipeline drain. FENCE.I is not implemented.
+                serializing_id = 1'b1;
+                if (funct3 != 0 || if_id_reg.inst[31:28] != 0 || rs1_s != 0 || if_id_reg.inst[11:7] != 0)
+                    fault_id = NETTSEND_CORE_ILLEGAL_INSTRUCTION;
+            end
+            op_b_system: begin
+                if (funct3 == 0) fault_id = NETTSEND_CORE_ILLEGAL_INSTRUCTION;
+                else if (!(funct3 inside {3'd2,3'd3,3'd6,3'd7}) || rs1_s != 0 ||
+                         !(if_id_reg.inst[31:20] inside {12'hc00,12'hc80,12'hc02,12'hc82}))
+                    fault_id = NETTSEND_CORE_UNSUPPORTED_CSR;
+                else begin
+                    csr_read_id = 1'b1;
+                    serializing_id = 1'b1;
+                    regfile_we_id = 1'b1;
+                end
+            end
+            default: fault_id = NETTSEND_CORE_ILLEGAL_INSTRUCTION;
+        endcase
+        if (if_id_reg.fetch_error) fault_id = NETTSEND_CORE_BUS_FAULT;
 
         id_ex_reg_next = '0;
         id_ex_reg_next.valid = if_id_reg.valid;
@@ -387,6 +702,9 @@ import rv32i_types::*;
         id_ex_reg_next.mem_read = mem_read_id;
         id_ex_reg_next.mem_write = mem_write_id;
         id_ex_reg_next.funct3 = funct3;
+        id_ex_reg_next.fault = fault_id;
+        id_ex_reg_next.csr_read = csr_read_id;
+        id_ex_reg_next.serializing = serializing_id;
     end
 
     // ------------------------------------------------------------------
@@ -513,6 +831,11 @@ import rv32i_types::*;
             endcase
         end
 
+    end
+
+    // Keep result/trace construction out of operand and fault calculation.
+    // This prevents event gating from creating a combinational feedback path.
+    always_comb begin
         ex_mem_reg_next = '0;
         ex_mem_reg_next.valid = id_ex_reg.valid;
         ex_mem_reg_next.inst  = id_ex_reg.inst;
@@ -537,57 +860,49 @@ import rv32i_types::*;
             ex_mem_reg_next.mem_eff_addr = '0;
         end
         ex_mem_reg_next.mem_rdata = '0;
+        ex_mem_reg_next.pkt_read = events.pkt_read;
+        ex_mem_reg_next.pkt_pop = events.pkt_pop;
+        ex_mem_reg_next.ticket_enqueue = events.ticket_enqueue;
+        ex_mem_reg_next.pkt_offset = PACKET_V1 ? packet_offset : pkt_addr_full;
+
 
         if (is_jal || is_jalr)
             ex_mem_reg_next.alu_result = id_ex_reg.pc + 32'd4;
         else
             ex_mem_reg_next.alu_result = id_ex_reg.use_cmp ? cmp_result : alu_out;
 
+        if (id_ex_reg.csr_read) begin
+            unique case (id_ex_reg.inst[31:20])
+                12'hc00: ex_mem_reg_next.alu_result = cycle_count[31:0];
+                12'hc80: ex_mem_reg_next.alu_result = cycle_count[63:32];
+                12'hc02: ex_mem_reg_next.alu_result = instret_count[31:0];
+                12'hc82: ex_mem_reg_next.alu_result = instret_count[63:32];
+                default: ex_mem_reg_next.alu_result = 32'd0;
+            endcase
+        end
         if (id_ex_reg.inst[6:0] == op_b_pkt) begin
             unique case (id_ex_reg.funct3)
-                pkt_f3_lb:    ex_mem_reg_next.alu_result = {24'd0, pkt_rdata[7:0]};
-                pkt_f3_lh:    ex_mem_reg_next.alu_result = {16'd0, pkt_rdata[7:0], pkt_rdata[15:8]};
-                pkt_f3_lw:    ex_mem_reg_next.alu_result = {pkt_rdata[7:0], pkt_rdata[15:8], pkt_rdata[23:16], pkt_rdata[31:24]};
-                pkt_f3_valid: ex_mem_reg_next.alu_result = {31'd0, pkt_valid};
-                pkt_f3_len:   ex_mem_reg_next.alu_result = {16'd0, pkt_len};
+                pkt_f3_lb:    ex_mem_reg_next.alu_result = PACKET_V1 ? packet_data : {24'd0, pkt_rdata[7:0]};
+                pkt_f3_lh:    ex_mem_reg_next.alu_result = PACKET_V1 ? packet_data : {16'd0, pkt_rdata[7:0], pkt_rdata[15:8]};
+                pkt_f3_lw:    ex_mem_reg_next.alu_result = PACKET_V1 ? packet_data : {pkt_rdata[7:0], pkt_rdata[15:8], pkt_rdata[23:16], pkt_rdata[31:24]};
+                pkt_f3_valid: ex_mem_reg_next.alu_result = {31'd0, PACKET_V1 ? pkt_context.valid : pkt_valid};
+                pkt_f3_len:   ex_mem_reg_next.alu_result = PACKET_V1 ?
+                    (pkt_context.valid ? {16'd0, pkt_context.descriptor.message_length} : 32'd0) : {16'd0, pkt_len};
                 pkt_f3_pop: begin
                     ex_mem_reg_next.alu_result = 32'd0;
                     ex_mem_reg_next.regfile_we = 1'b0;
                     ex_mem_reg_next.rd = 5'd0;
                 end
+                NETTSEND_NET_SEND: ex_mem_reg_next.alu_result = {31'd0, send_rsp.success};
                 default: ex_mem_reg_next.alu_result = 32'd0;
             endcase
-        end
-
-        // Read-only cycle / instret CSRs (csrrs rd, csr, x0)
-        if (id_ex_reg.inst[6:0] == op_b_system) begin
-            if (id_ex_reg.funct3 == 3'b010 && id_ex_reg.rs1_s == 5'd0) begin
-                unique case (id_ex_reg.inst[31:20])
-                    12'hC00: ex_mem_reg_next.alu_result = cycle_ctr[31:0];
-                    12'hC80: ex_mem_reg_next.alu_result = cycle_ctr[63:32];
-                    12'hC02: ex_mem_reg_next.alu_result = instret_ctr[31:0];
-                    12'hC82: ex_mem_reg_next.alu_result = instret_ctr[63:32];
-                    default: begin
-                        ex_mem_reg_next.alu_result = 32'd0;
-                        ex_mem_reg_next.regfile_we = 1'b0;
-                        ex_mem_reg_next.rd = 5'd0;
-                    end
-                endcase
-            end else begin
-                ex_mem_reg_next.alu_result = 32'd0;
-                ex_mem_reg_next.regfile_we = 1'b0;
-                ex_mem_reg_next.rd = 5'd0;
-            end
         end
 
         if (id_ex_reg.mem_write || is_branch ||
             (id_ex_reg.inst[6:0] == op_b_pkt && id_ex_reg.funct3 == pkt_f3_pop)) begin
             ex_mem_reg_next.regfile_we = 1'b0;
             ex_mem_reg_next.rd = 5'd0;
-        end else if (id_ex_reg.inst[6:0] != op_b_system ||
-                     (id_ex_reg.funct3 == 3'b010 && id_ex_reg.rs1_s == 5'd0 &&
-                      (id_ex_reg.inst[31:20] == 12'hC00 || id_ex_reg.inst[31:20] == 12'hC80 ||
-                       id_ex_reg.inst[31:20] == 12'hC02 || id_ex_reg.inst[31:20] == 12'hC82))) begin
+        end else begin
             ex_mem_reg_next.regfile_we = id_ex_reg.regfile_we;
             ex_mem_reg_next.rd = id_ex_reg.rd;
         end
@@ -602,7 +917,7 @@ import rv32i_types::*;
     logic [31:0] pkt_addr_full;
     assign pkt_addr_full = forwarded_rs1 + id_ex_reg.imm;
     assign pkt_addr = pkt_addr_full[15:0];
-    assign pkt_pop  = ex_fire && id_ex_reg.valid &&
+    assign pkt_pop  = !PACKET_V1 && ex_fire && id_ex_reg.valid &&
                       (id_ex_reg.inst[6:0] == op_b_pkt) &&
                       (id_ex_reg.funct3 == pkt_f3_pop);
 
@@ -610,8 +925,8 @@ import rv32i_types::*;
     // MEM: own the dmem transaction
     // ------------------------------------------------------------------
     assign dmem_addr  = ex_mem_reg.mem_addr;
-    assign dmem_rmask = (ex_mem_reg.valid && ex_mem_reg.mem_read)  ? ex_mem_reg.mem_rmask : 4'h0;
-    assign dmem_wmask = (ex_mem_reg.valid && ex_mem_reg.mem_write) ? ex_mem_reg.mem_wmask : 4'h0;
+    assign dmem_rmask = (!rst && !halted && !view_hit && !metadata_hit && ex_mem_reg.valid && ex_mem_reg.mem_read)  ? ex_mem_reg.mem_rmask : 4'h0;
+    assign dmem_wmask = (!rst && !halted && !view_hit && !metadata_hit && ex_mem_reg.valid && ex_mem_reg.mem_write) ? ex_mem_reg.mem_wmask : 4'h0;
     assign dmem_wdata = ex_mem_reg.mem_wdata;
 
     always_comb begin
@@ -634,7 +949,11 @@ import rv32i_types::*;
         mem_wb_reg_next.mem_wmask  = ex_mem_reg.mem_wmask;
         mem_wb_reg_next.mem_wdata  = ex_mem_reg.mem_wdata;
         mem_wb_reg_next.mem_eff_addr = ex_mem_reg.mem_eff_addr;
-        mem_wb_reg_next.mem_rdata  = dmem_rdata;
+        mem_wb_reg_next.mem_rdata  = mem_read_data;
+        mem_wb_reg_next.pkt_read = ex_mem_reg.pkt_read;
+        mem_wb_reg_next.pkt_pop = ex_mem_reg.pkt_pop;
+        mem_wb_reg_next.ticket_enqueue = ex_mem_reg.ticket_enqueue;
+        mem_wb_reg_next.pkt_offset = ex_mem_reg.pkt_offset;
     end
 
     // ------------------------------------------------------------------
@@ -658,8 +977,138 @@ import rv32i_types::*;
         end
     end
     assign rd_s    = mem_wb_reg.rd;
-    assign regf_we = mem_wb_reg.valid && mem_wb_reg.regfile_we && (mem_wb_reg.rd != 5'd0);
-    assign commit  = mem_wb_reg.valid;
+    assign regf_we = commit && mem_wb_reg.regfile_we && (mem_wb_reg.rd != 5'd0);
+    assign commit  = !rst && !halted && mem_wb_reg.valid;
+
+    // ------------------------------------------------------------------
+    // Faults: a faulting instruction never reaches MEM or retires. Data bus
+    // errors take precedence over a younger EX fault; the responder must not
+    // perform a store when reporting an error. Error is sampled only with resp.
+    // ------------------------------------------------------------------
+    always_comb begin
+        ex_fault = id_ex_reg.fault;
+        ex_fault_value = id_ex_reg.inst;
+        if (id_ex_reg.fault == NETTSEND_CORE_BUS_FAULT)
+            ex_fault_value = id_ex_reg.pc;
+        else if (id_ex_reg.fault == NETTSEND_CORE_UNSUPPORTED_CSR)
+            ex_fault_value = {20'd0, id_ex_reg.inst[31:20]};
+        if (id_ex_reg.fault == NETTSEND_CORE_OK) begin
+            if (release_ex && release_mismatch) begin
+                ex_fault = NETTSEND_CORE_INTERNAL;
+                ex_fault_value = pkt_release.context_generation[31:0];
+            end else if (send_ex && send_bad_response) begin
+                ex_fault = NETTSEND_CORE_INTERNAL;
+                ex_fault_value = send_rsp.context_generation[31:0];
+            end else if (packet_ex && !view_read && packet_done && packet_stale) begin
+                ex_fault = NETTSEND_CORE_INTERNAL;
+                ex_fault_value = packet_offset;
+            end else if ((id_ex_reg.mem_read || id_ex_reg.mem_write) &&
+                (((id_ex_reg.funct3 == 1 || id_ex_reg.funct3 == 5) && eff_addr[0]) ||
+                 (id_ex_reg.funct3 == 2 && eff_addr[1:0] != 0))) begin
+                ex_fault = NETTSEND_CORE_MISALIGNED;
+                ex_fault_value = eff_addr;
+            end else if (branch_taken && branch_target[1:0] != 0) begin
+                ex_fault = NETTSEND_CORE_MISALIGNED;
+                ex_fault_value = branch_target;
+            end
+        end
+    end
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            cycle_count <= CYCLE_RESET_VALUE;
+            instret_count <= INSTRET_RESET_VALUE;
+            fault_pending <= 1'b0;
+            halted <= 1'b0;
+            fault_code <= NETTSEND_CORE_OK;
+            fault_pc <= '0; fault_inst <= '0; fault_value <= '0;
+        end else begin
+            cycle_count <= cycle_count + 64'd1;
+            if (commit) instret_count <= instret_count + 64'd1;
+            if (fault_event) begin
+                fault_pending <= 1'b1;
+                fault_code <= mem_fault_now ? (view_read ? NETTSEND_CORE_INTERNAL : NETTSEND_CORE_BUS_FAULT) : ex_fault;
+                fault_pc <= mem_fault_now ? ex_mem_reg.pc : id_ex_reg.pc;
+                fault_inst <= mem_fault_now ? ex_mem_reg.inst : id_ex_reg.inst;
+                fault_value <= mem_fault_now ? ex_mem_reg.mem_eff_addr : ex_fault_value;
+            end
+            if (fault_pending && !ex_mem_reg.valid && !mem_wb_reg.valid)
+                halted <= 1'b1;
+        end
+    end
+
+    always_comb begin
+        events = '0;
+        events.mem_complete = mem_fire && (ex_mem_reg.mem_read || ex_mem_reg.mem_write);
+        events.mem_order = ex_mem_reg.order;
+        events.pkt_read = ex_fire && id_ex_reg.inst[6:0] == op_b_pkt && id_ex_reg.funct3 <= 2;
+        events.pkt_read_fault = packet_consume && packet_fault != NETTSEND_READ_OK;
+        events.pkt_pop = PACKET_V1 ? release_accept : pkt_pop;
+        events.ticket_enqueue = ex_fire && send_ex && send_complete && send_rsp.success;
+        events.pkt_order = id_ex_reg.order;
+        events.csr_sample = ex_fire && id_ex_reg.csr_read;
+        events.csr_order = id_ex_reg.order;
+        events.csr_address = id_ex_reg.inst[31:20];
+        trace = '0;
+        trace.valid = commit;
+        trace.order = mem_wb_reg.order;
+        trace.pc = mem_wb_reg.pc;
+        trace.next_pc = mem_wb_reg.pc_wdata;
+        trace.inst = mem_wb_reg.inst;
+        trace.reg_write = regf_we;
+        trace.rd = rd_s;
+        trace.rd_data = regf_we ? rd_v : 32'd0;
+        trace.mem_complete = commit && (mem_wb_reg.mem_read || mem_wb_reg.mem_write);
+        trace.mem_addr = mem_wb_reg.mem_addr;
+        trace.mem_rmask = mem_wb_reg.mem_rmask;
+        trace.mem_wmask = mem_wb_reg.mem_wmask;
+        trace.mem_write_data = mem_wb_reg.mem_wdata;
+        trace.mem_read_data = mem_wb_reg.mem_read ? real_load_data : 32'd0;
+        trace.pkt_read = commit && mem_wb_reg.pkt_read;
+        trace.pkt_pop = commit && mem_wb_reg.pkt_pop;
+        trace.ticket_enqueue = commit && mem_wb_reg.ticket_enqueue;
+        trace.pkt_offset = mem_wb_reg.pkt_offset;
+    end
+
+    // Simulation/formal assertions have no architectural state or vendor cells.
+`ifndef SYNTHESIS
+    logic [63:0] expected_retire_order;
+    always_ff @(posedge clk) begin
+        if (rst) expected_retire_order <= 0;
+        else if (commit) begin
+            assert (mem_wb_reg.order == expected_retire_order)
+                else $fatal(1, "duplicate/out-of-order retirement");
+            expected_retire_order <= expected_retire_order + 64'd1;
+        end
+    end
+    assert property (@(posedge clk) disable iff (rst)
+        mem_busy && !fault_event |=> rst || $stable(ex_mem_reg))
+        else $fatal(1, "outstanding memory request identity changed");
+    assert property (@(posedge clk) disable iff (rst)
+        ex_hold && !fault_event && !fault_pending |=>
+            rst || $stable({id_ex_reg.valid,id_ex_reg.inst,id_ex_reg.pc,id_ex_reg.order,id_ex_reg.imm}))
+        else $fatal(1, "held instruction identity changed");
+    assert property (@(posedge clk) disable iff (rst)
+        pkt_release_valid && !pkt_release_ready |=> release_mismatch ||
+            (pkt_release_valid && $stable(pkt_release)))
+        else $fatal(1, "release request changed under backpressure");
+    assert property (@(posedge clk) release_accept |->
+        release_ex && ex_fire && !ex_mem_reg.valid && !mem_wb_reg.valid && !pkt_req_valid && !pkt_rsp_ready)
+        else $fatal(1, "release accepted before older work drained");
+    assert property (@(posedge clk) disable iff (rst)
+        release_accept |=> !pkt_release_valid)
+        else $fatal(1, "release request was replayed after acceptance");
+    assert property (@(posedge clk) rst |-> !commit && !pkt_pop && !pkt_release_valid && dmem_rmask == 0 && dmem_wmask == 0)
+        else $fatal(1, "architectural effect during reset");
+    assert property (@(posedge clk) fault_pending |-> !ex_fire && !pkt_pop)
+        else $fatal(1, "younger effect after fault");
+    assert property (@(posedge clk) disable iff (rst)
+        redirect |=> !id_ex_reg.valid)
+        else $fatal(1, "redirect did not squash younger decode");
+    assert property (@(posedge clk) disable iff (rst)
+        fetch_pending && !imem_resp |=> $stable(fetch_addr))
+        else $fatal(1, "outstanding fetch address changed");
+`endif
 
     // ------------------------------------------------------------------
     // Monitor / commit trace hooks
@@ -691,7 +1140,7 @@ import rv32i_types::*;
     assign monitor_rs2_rdata = mem_wb_reg.rs2_data;
     assign monitor_regf_we   = regf_we;
     assign monitor_rd_addr   = mem_wb_reg.rd;
-    assign monitor_rd_wdata  = rd_v;
+    assign monitor_rd_wdata  = regf_we ? rd_v : 32'd0;
     assign monitor_pc_rdata  = mem_wb_reg.pc;
     assign monitor_pc_wdata  = mem_wb_reg.pc_wdata;
     assign monitor_mem_addr  = mem_wb_reg.mem_addr;

@@ -31,10 +31,10 @@ cpu
 Compare three layers on the same message sequence:
 
 1. Host software parse (`sw/tick_host`) — nanoseconds per message.
-2. In-order core with ordinary loads (`sw/tick.elf`) — cycles and retired instructions per message.
-3. Same program with `PKT.*` (`sw/tick_pkt.elf`) — cycles, instructions, and beat-to-`PKT.POP` latency.
+2. Cached core with ordinary loads (`sim/obj_bench/load.elf`) — cycles and retired instructions per message.
+3. Cached core with `PKT.*` (`sim/obj_bench/custom.elf`) — cycles, instructions, and beat-to-`PKT.POP` latency.
 
-Report minimum, p50, p99, and maximum. The first message is called out as cold-cache. Run with `make bench`; results land in [latency_results.md](latency_results.md).
+Run `make bench` to generate `sim/obj_bench/latency_results.md` with minimum, p50, p99, maximum, and the first cold-cache sample. The checked-in [latency report](latency_results.md) records the earlier baseline. The version 1 TCM core and its packet ownership interface are covered by the [RTL contract](rtl_interface_v1.md).
 
 Linux is a later comparison. RV32I cannot boot it. On a Versal part, Linux belongs on the ARM PS (control plane). This pipeline belongs in PL (data plane). That split is not implemented here.
 
@@ -101,7 +101,8 @@ Run from `nettsend/`. Need Python 3, Homebrew LLVM and LLD. Override with `LLVM_
 - `make check` — regenerate check + `./sw/tick_host`.
 - `make sim` — `tb_top` smoke (`PASS price 10000`).
 - `make test-pipeline` / `test-icache` / `test-dcache` / `test-integration` — unit and ISS suites.
-- `make bench` — layers 2 and 3 on the cached core across seeds; writes `docs/latency_results.md`.
+- `make bench` — runs the cached frame benchmark across seeds and writes `sim/obj_bench/latency_results.md`.
+- `make test-ownership` — checks the version 1 packet store and descriptor queue with direct injection and both TCM ELFs.
 - `make test` — all of the above.
 - `make fixtures` / `make host` / `make riscv` / `make clean` — as named.
 

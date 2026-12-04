@@ -12,8 +12,9 @@ Done:
 - Tree lives under `nettsend/` (formerly `spot/`).
 - Read-only `rdcycle` / `rdinstret` CSR subset.
 - Multi-message A/D fixture from `build_frame.py` (`frames.bin` + `frame_data.h`).
-- `tick.elf` / `tick_pkt.elf` looped over the sequence on the cached core with a mailbox.
-- Multi-frame feeder (`DEPTH`) + `make bench` three-layer scoreboard → [latency_results.md](latency_results.md).
+- The cached benchmark runs the sequence with a mailbox in `sim/obj_bench/load.elf` and `sim/obj_bench/custom.elf`.
+- `make bench` uses the multi-frame feeder and generates the three-layer report at `sim/obj_bench/latency_results.md`. See the [historical results](latency_results.md).
+- The version 1 TCM core runs against synchronous packet slots and a descriptor queue. The [RTL implementation plan](ethanrtl.md) tracks the receive capture and parser work.
 
 ## Non-goals for now
 

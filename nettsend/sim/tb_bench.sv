@@ -1,6 +1,6 @@
 // Full-system bench: cpu + caches + multi-frame feeder + mailbox snoop.
 module tb_bench;
-    localparam logic [31:0] MAILBOX_BASE = 32'haaaae000;
+    logic [31:0] mailbox_base, exit_pc;
     localparam logic [31:0] MAGIC = 32'h4e534d42; // NSMB
 
     logic clk, rst;
@@ -23,6 +23,7 @@ module tb_bench;
     string stats_path;
     string trace_path;
     int timeout_cycles;
+    int availability_fd;
     int use_pkt; // 1 = stream frames via AXIS (layer 3)
 
     // Mailbox mirror (byte-accurate via store snoops)
@@ -51,7 +52,14 @@ module tb_bench;
         .dram_wdata(dram_wdata), .dram_ready(dram_ready),
         .dram_raddr(dram_raddr), .dram_rdata(dram_rdata), .dram_rvalid(dram_rvalid),
         .pkt_valid(pkt_valid), .pkt_len(pkt_len), .pkt_pop(pkt_pop),
-        .pkt_addr(pkt_addr), .pkt_rdata(pkt_rdata)
+        .pkt_addr(pkt_addr), .pkt_rdata(pkt_rdata),
+        .halted(), .fault_code(), .fault_pc(), .fault_inst(), .fault_value(),
+        .cycle_count(), .instret_count(), .trace(), .events()
+    );
+
+    core_checker checker_i (
+        .clk(clk), .rst(rst), .halted(dut.halted), .cycle_count(dut.cycle_count),
+        .instret_count(dut.instret_count), .trace(dut.trace), .events(dut.events)
     );
 
     dram_model dram (
@@ -71,25 +79,34 @@ module tb_bench;
         .dbg_addr(dbg_addr), .dbg_byte(dbg_byte)
     );
 
+    // The streamed reference sees physical feeder availability at the
+    // actual sample edge. Its decoded bytes and counter checks stay exact.
+    always @(posedge clk)
+        if (!rst && use_pkt && dut.cpu_pipeline_i.ex_fire &&
+            dut.cpu_pipeline_i.id_ex_reg.inst[6:0] == 7'h0b &&
+            dut.cpu_pipeline_i.id_ex_reg.funct3 == 3)
+            $fwrite(availability_fd, "%0d,%0d\n", dut.cpu_pipeline_i.id_ex_reg.order, pkt_valid);
+
     // Snoop committed stores into mailbox
     always_ff @(posedge clk) begin
         if (rst) begin
             mbox_magic_seen <= 0;
             pops_seen <= 0;
+            frame_idx_pop <= 0;
         end else begin
             if (dut.cpu_pipeline_i.commit &&
                 |dut.cpu_pipeline_i.monitor_mem_wmask &&
-                (dut.cpu_pipeline_i.monitor_mem_addr >= MAILBOX_BASE) &&
-                (dut.cpu_pipeline_i.monitor_mem_addr < MAILBOX_BASE + 32'h2000)) begin
+                (dut.cpu_pipeline_i.monitor_mem_addr >= mailbox_base) &&
+                (dut.cpu_pipeline_i.monitor_mem_addr < mailbox_base + 32'h2000)) begin
                 for (int b = 0; b < 4; b++) begin
                     if (dut.cpu_pipeline_i.monitor_mem_wmask[b]) begin
                         int off;
-                        off = dut.cpu_pipeline_i.monitor_mem_addr - MAILBOX_BASE + b;
+                        off = dut.cpu_pipeline_i.monitor_mem_addr - mailbox_base + b;
                         if (off >= 0 && off < 8192)
                             mbox[off] <= dut.cpu_pipeline_i.monitor_mem_wdata[8*b +: 8];
                     end
                 end
-                if (dut.cpu_pipeline_i.monitor_mem_addr == MAILBOX_BASE &&
+                if (dut.cpu_pipeline_i.monitor_mem_addr == mailbox_base &&
                     dut.cpu_pipeline_i.monitor_mem_wmask == 4'hf &&
                     dut.cpu_pipeline_i.monitor_mem_wdata == MAGIC)
                     mbox_magic_seen <= 1;
@@ -122,16 +139,18 @@ module tb_bench;
             if (rc == 0) break;
             flen = {hi, lo};
             if (flen == 0 || flen > 256) $fatal(1, "bad frame len %0d", flen);
-            beat_cycle[frame_idx_in] = cycle_count;
+            if (frame_idx_in == 64) $fatal(1, "too many benchmark frames");
             for (int i = 0; i < flen; i++) begin
                 rc = $fread(b, fd);
                 if (rc == 0) $fatal(1, "short frame");
                 @(negedge clk);
+                axis_tvalid = 0;
                 while (!axis_tready) @(negedge clk);
                 axis_tvalid = 1;
                 axis_tdata  = b;
                 axis_tlast  = (i == flen - 1);
                 @(posedge clk);
+                if (i == 0) beat_cycle[frame_idx_in] = cycle_count;
             end
             @(negedge clk);
             axis_tvalid = 0;
@@ -144,6 +163,7 @@ module tb_bench;
     endtask
 
     initial begin
+        string availability_path;
         int fd_stats, fd_trace;
         int fc;
         bit done;
@@ -163,17 +183,23 @@ module tb_bench;
         void'($value$plusargs("TIMEOUT=%d", timeout_cycles));
         void'($value$plusargs("USE_PKT=%d", use_pkt));
 
+        if (!$value$plusargs("MAILBOX=%h", mailbox_base) || !$value$plusargs("EXIT_PC=%h", exit_pc))
+            $fatal(1, "missing benchmark ELF symbols");
         rst = 1;
         axis_tdata = 0; axis_tvalid = 0; axis_tlast = 0; dbg_addr = 0;
         for (int i = 0; i < 8192; i++) mbox[i] = 0;
-        frame_idx_pop = 0;
 
+        if (!$value$plusargs("AVAILABILITY=%s", availability_path))
+            $fatal(1, "missing feeder availability log");
+        availability_fd = $fopen(availability_path, "w");
+        if (!availability_fd) $fatal(1, "cannot open feeder availability log");
+        $fwrite(availability_fd, "order,valid\n");
         dram.load_hex(prog);
         fd_trace = $fopen(trace_path, "w");
         if (!fd_trace) $fatal(1, "cannot open %s", trace_path);
         $fwrite(fd_trace, "order,pc,inst,rd,rd_wdata,mem_addr,mem_rmask,mem_wmask,mem_wdata,mem_rdata,pkt_pop\n");
 
-        repeat (8) @(posedge clk);
+        repeat (8) @(negedge clk);
         rst = 0;
 
         if (use_pkt)
@@ -185,6 +211,8 @@ module tb_bench;
         done = 0;
         for (int c = 0; c < timeout_cycles && !done; c++) begin
             @(posedge clk);
+            if (dut.halted)
+                $fatal(1, "benchmark CPU fault %0d pc=%h", dut.fault_code, dut.fault_pc);
             if (dut.cpu_pipeline_i.commit) begin
                 $fwrite(fd_trace, "%0d,%08x,%08x,%0d,%08x,%08x,%x,%x,%08x,%08x,%0d\n",
                     dut.cpu_pipeline_i.monitor_order,
@@ -197,10 +225,9 @@ module tb_bench;
                     dut.cpu_pipeline_i.monitor_mem_wmask,
                     dut.cpu_pipeline_i.monitor_mem_wdata,
                     dut.cpu_pipeline_i.monitor_mem_rdata,
-                    (dut.cpu_pipeline_i.monitor_inst[6:0] == 7'b0001011 &&
-                     dut.cpu_pipeline_i.monitor_inst[14:12] == 3'b101) ? 1 : 0);
+                    dut.trace.pkt_pop ? 1 : 0);
                 commits++;
-                if (dut.cpu_pipeline_i.monitor_inst == 32'h0000006f) begin
+                if (dut.trace.pc == exit_pc && dut.trace.inst == 32'h0000006f) begin
                     // Wait a few cycles for final mailbox stores
                     repeat (20) @(posedge clk);
                     done = 1;
@@ -208,6 +235,7 @@ module tb_bench;
             end
         end
         $fclose(fd_trace);
+        $fclose(availability_fd);
 
         if (!done)
             $fatal(1, "bench timeout commits=%0d", commits);
@@ -217,6 +245,9 @@ module tb_bench;
             $fatal(1, "mailbox magic missing: %08x", mbox_u32(0));
         if (fc == 0 || fc > 64)
             $fatal(1, "bad frame_count %0d", fc);
+
+        if (use_pkt && (pops_seen != fc || frame_idx_in != fc))
+            $fatal(1, "benchmark frame count disagrees with stream releases");
 
         fd_stats = $fopen(stats_path, "w");
         if (!fd_stats) $fatal(1, "cannot open %s", stats_path);

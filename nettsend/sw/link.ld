@@ -3,38 +3,44 @@ ENTRY(_start)
 
 MEMORY
 {
-    ram (rwx) : ORIGIN = 0xaaaaa000, LENGTH = 56K
-    mailbox (rw) : ORIGIN = 0xaaaae000, LENGTH = 8K
+    itcm (rx) : ORIGIN = 0xaaaaa000, LENGTH = 16K
+    dtcm (rw) : ORIGIN = 0xaaab0000, LENGTH = 32K
 }
+
+PHDRS
+{
+    text PT_LOAD FLAGS(5);
+    data PT_LOAD FLAGS(6);
+}
+
+_packet_image = ORIGIN(dtcm) + 0x7000;
+_packet_limit = _packet_image + 0x800;
+_stack_top = ORIGIN(dtcm) + LENGTH(dtcm);
+_stack_bottom = _stack_top - 0x800;
 
 SECTIONS
 {
     .text : {
-        *(.text.start)
-        *(.text*)
-    } > ram
+        KEEP(*(.text.start))
+        *(.text .text.*)
+    } > itcm :text
 
     .rodata : {
-        *(.rodata*)
-    } > ram
+        *(.rodata .rodata.* .srodata .srodata.*)
+    } > dtcm :data
 
     .data : {
-        *(.data*)
-    } > ram
+        *(.data .data.* .sdata .sdata.*)
+    } > dtcm :data
 
-    .bss : {
+    .bss (NOLOAD) : ALIGN(4) {
         _sbss = .;
-        *(.bss*)
+        *(.bss .bss.* .sbss .sbss.*)
         *(COMMON)
+        . = ALIGN(4);
         _ebss = .;
-    } > ram
+    } > dtcm :data
 
-    . = ALIGN(16);
-    _stack_top = ORIGIN(ram) + LENGTH(ram);
-
-    .mailbox : {
-        _mailbox_start = .;
-        *(.mailbox*)
-        _mailbox_end = .;
-    } > mailbox
+    ASSERT(_ebss <= _packet_image, "DTCM sections overlap runtime packet storage")
+    ASSERT(_packet_limit <= _stack_bottom, "runtime packet storage overlaps stack")
 }

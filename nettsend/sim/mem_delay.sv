@@ -70,10 +70,9 @@ module mem_delay #(
         $fclose(fd);
     endtask
 
-    initial rng = seed;
-
     always_ff @(posedge clk) begin
         if (rst) begin
+            rng = (seed == 0) ? 1 : seed;
             busy <= 1'b0;
             resp <= 1'b0;
             rdata <= '0;

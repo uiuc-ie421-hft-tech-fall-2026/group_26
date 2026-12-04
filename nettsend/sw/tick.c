@@ -1,90 +1,59 @@
-#include <stdint.h>
-
 #ifdef HOST_BUILD
+#define _POSIX_C_SOURCE 200809L
+#include <inttypes.h>
 #include <stdio.h>
 #include <time.h>
 #endif
+#include <stdint.h>
 
 #include "pkt.h"
 
 #define LEVELS 64
-#define MAILBOX_MAGIC 0x4e534d42u /* 'NSMB' */
+#define WORKLOAD_PENDING UINT32_MAX
+
+#ifdef NETTSEND_PACKET_V1
+#define MESSAGE_ORIGIN OFF_MSG_TYPE
+#else
+#define MESSAGE_ORIGIN 0
+#endif
 
 typedef struct {
-    int32_t price;
-    int32_t quantity;
+    uint32_t price;
+    uint32_t quantity;
 } PriceLevel;
 
-typedef struct {
-    PriceLevel bids[LEVELS];
-    PriceLevel asks[LEVELS];
-} OrderBook;
+static PriceLevel bids[LEVELS];
+static PriceLevel asks[LEVELS];
 
-typedef struct {
-    uint32_t cycles;
-    uint32_t instret;
-} MsgStat;
-
-typedef struct {
-    uint32_t magic;
-    uint32_t frame_count;
-    uint32_t best_bid;
-    uint32_t best_ask;
-    uint32_t total_cycles;
-    uint32_t total_instret;
-    MsgStat per_msg[FRAME_COUNT];
-} Mailbox;
-
-static OrderBook book;
-
-#ifdef __riscv
-__attribute__((section(".mailbox"))) volatile Mailbox mailbox;
-#else
-static volatile Mailbox mailbox;
+volatile uint32_t workload_status = WORKLOAD_PENDING;
+volatile uint32_t total_cycles;
+volatile uint32_t cycles_per_message;
+volatile uint32_t parsed_side;
+volatile uint32_t parsed_price;
+volatile uint32_t parsed_qty;
+volatile uint32_t best_bid_price;
+volatile uint32_t best_ask_price;
+#ifdef NETTSEND_PACKET_V1
+volatile uint32_t messages_seen;
+volatile uint32_t messages_rejected;
 #endif
 
-#ifdef __riscv
-static inline uint32_t read_cycles(void)
+// Zero price denotes an empty side. Valid inputs have nonzero price and quantity.
+static uint32_t best_price(const PriceLevel *levels, int ask)
 {
-    uint32_t cycles;
-    __asm__ volatile("rdcycle %0" : "=r"(cycles));
-    return cycles;
+    uint32_t best = 0;
+    for (int i = 0; i < LEVELS; i++) {
+        uint32_t price = levels[i].price;
+        if (levels[i].quantity && (!best || (ask ? price < best : price > best)))
+            best = price;
+    }
+    return best;
 }
 
-static inline uint32_t read_instret(void)
-{
-    uint32_t v;
-    __asm__ volatile("rdinstret %0" : "=r"(v));
-    return v;
-}
-#else
-static inline uint32_t read_cycles(void) { return 0; }
-static inline uint32_t read_instret(void) { return 0; }
-#endif
-
-static void clear_side(PriceLevel *levels, int32_t price)
+static void update_side(PriceLevel *levels, uint32_t price, uint32_t quantity)
 {
     for (int i = 0; i < LEVELS; i++) {
-        if (levels[i].price == price) {
-            levels[i].price = 0;
-            levels[i].quantity = 0;
-            return;
-        }
-    }
-}
-
-static void update_side(PriceLevel *levels, int32_t price, int32_t quantity)
-{
-    if (quantity == 0) {
-        clear_side(levels, price);
-        return;
-    }
-    for (int i = 0; i < LEVELS; i++) {
-        if (levels[i].price == price) {
-            levels[i].quantity = quantity;
-            return;
-        }
-        if (levels[i].quantity == 0) {
+        if (levels[i].price == price || levels[i].quantity == 0) {
             levels[i].price = price;
             levels[i].quantity = quantity;
             return;
@@ -92,147 +61,124 @@ static void update_side(PriceLevel *levels, int32_t price, int32_t quantity)
     }
 }
 
-static int32_t best_bid(const OrderBook *ob)
+static __attribute__((noinline)) int parse_and_update(void)
 {
-    int32_t best = 0;
-    for (int i = 0; i < LEVELS; i++) {
-        if (ob->bids[i].quantity != 0 && ob->bids[i].price > best)
-            best = ob->bids[i].price;
-    }
-    return best;
-}
-
-static int32_t best_ask(const OrderBook *ob)
-{
-    int32_t best = 0;
-    int found = 0;
-    for (int i = 0; i < LEVELS; i++) {
-        if (ob->asks[i].quantity != 0) {
-            if (!found || ob->asks[i].price < best) {
-                best = ob->asks[i].price;
-                found = 1;
-            }
-        }
-    }
-    return best;
-}
-
-volatile int32_t result;
-volatile uint32_t total_cycles;
-volatile uint32_t cycles_per_message;
-volatile uint32_t parsed_side;
-volatile uint32_t parsed_price;
-volatile uint32_t parsed_qty;
-
-static void parse_and_update(void)
-{
-    uint32_t msg_type = pkt_lb(OFF_MSG_TYPE);
-    uint32_t side = pkt_lb(OFF_SIDE);
-    int32_t price = (int32_t)pkt_lw(OFF_PRICE);
-    int32_t quantity = (int32_t)pkt_lw(OFF_QTY);
+    uint32_t type = pkt_lb(OFF_MSG_TYPE - MESSAGE_ORIGIN);
+    uint32_t side = pkt_lb(OFF_SIDE - MESSAGE_ORIGIN);
+    uint32_t price = pkt_lw(OFF_PRICE - MESSAGE_ORIGIN);
+    uint32_t quantity = pkt_lw(OFF_QTY - MESSAGE_ORIGIN);
 
     parsed_side = side;
-    parsed_price = (uint32_t)price;
-    parsed_qty = (uint32_t)quantity;
+    parsed_price = price;
+    parsed_qty = quantity;
+    if (type != 'A' || side > 1 || !price || !quantity)
+        return 1;
+#ifdef NETTSEND_PACKET_V1
+    if (pkt_status_word() & NETTSEND_STATUS_READ_FAULT)
+        return 1;
+#endif
 
-    PriceLevel *levels = (side == 0) ? book.bids : book.asks;
-    if (msg_type == MSG_TYPE_DEL)
-        clear_side(levels, price);
-    else
-        update_side(levels, price, quantity);
-
-    result = best_bid(&book) + best_ask(&book);
+    update_side(side == 0 ? bids : asks, price, quantity);
+    best_bid_price = best_price(bids, 0);
+    best_ask_price = best_price(asks, 1);
+    return 0;
 }
 
-static void run_sequence(void)
+#ifdef HOST_BUILD
+volatile uint8_t _packet_image[FRAME_LEN];
+
+int main(int argc, char **argv)
 {
-    uint32_t sum_c = 0;
-    uint32_t sum_i = 0;
-
-    mailbox.magic = MAILBOX_MAGIC;
-    mailbox.frame_count = FRAME_COUNT;
-
-    for (uint32_t i = 0; i < FRAME_COUNT; i++) {
-#ifdef SPOT_PKT_ISA
-        while (!pkt_valid()) {
-        }
-#else
-        pkt_set_frame(all_frame_bytes[i]);
-#endif
-        uint32_t c0 = read_cycles();
-        uint32_t i0 = read_instret();
-        parse_and_update();
-#ifdef SPOT_PKT_ISA
-        pkt_pop();
-#endif
-        uint32_t c1 = read_cycles();
-        uint32_t i1 = read_instret();
-        uint32_t dc = c1 - c0;
-        uint32_t di = i1 - i0;
-        mailbox.per_msg[i].cycles = dc;
-        mailbox.per_msg[i].instret = di;
-        sum_c += dc;
-        sum_i += di;
+    uint8_t input[FRAME_LEN];
+    if (argc > 2)
+        return 2;
+    if (argc == 2) {
+        FILE *frame = fopen(argv[1], "rb");
+        if (!frame)
+            return 2;
+        size_t count = fread(input, 1, sizeof(input), frame);
+        int extra = fgetc(frame);
+        int failed = ferror(frame);
+        fclose(frame);
+        if (count != FRAME_LEN || extra != EOF || failed)
+            return 2;
     }
+    for (unsigned i = 0; i < FRAME_LEN; i++)
+        _packet_image[i] = argc == 2 ? input[i] : frame_bytes[i];
 
-    mailbox.best_bid = (uint32_t)best_bid(&book);
-    mailbox.best_ask = (uint32_t)best_ask(&book);
-    mailbox.total_cycles = sum_c;
-    mailbox.total_instret = sum_i;
-    total_cycles = sum_c;
-    cycles_per_message = FRAME_COUNT ? (sum_c / FRAME_COUNT) : 0;
+    workload_status = (uint32_t)parse_and_update();
+    if (workload_status)
+        return (int)workload_status;
+
+    enum { HOST_ITERS = 10000 };
+    struct timespec start, end;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    for (int i = 0; i < HOST_ITERS; i++)
+        parse_and_update();
+    clock_gettime(CLOCK_MONOTONIC, &end);
+    int64_t ns = (end.tv_sec - start.tv_sec) * INT64_C(1000000000) + end.tv_nsec - start.tv_nsec;
+
+    printf("side %" PRIu32 "\nprice %" PRIu32 "\nquantity %" PRIu32 "\n", parsed_side, parsed_price, parsed_qty);
+    printf("best_bid %" PRIu32 "\nbest_ask %" PRIu32 "\n", best_bid_price, best_ask_price);
+    printf("messages 1\nhost_iters %d\nhost_ns %" PRId64 "\nns_per_message %" PRId64 "\n",
+           HOST_ITERS, ns, ns / HOST_ITERS);
+
+    if (argc == 1 && (parsed_side != EXPECT_SIDE || parsed_price != EXPECT_PRICE ||
+                      parsed_qty != EXPECT_QTY || best_bid_price != EXPECT_PRICE))
+        return 1;
+    return 0;
+}
+#else
+static inline uint32_t read_cycles(void)
+{
+    uint32_t cycles;
+    __asm__ volatile("rdcycle %0" : "=r"(cycles) :: "memory");
+    return cycles;
 }
 
 int main(void)
 {
-    run_sequence();
+    if (workload_status != WORKLOAD_PENDING)
+        return 2;
 
-#ifdef HOST_BUILD
-    {
-        enum { HOST_ITERS = 100 };
-        struct timespec t0, t1;
-        uint64_t host_ns;
+    uint32_t start = read_cycles();
+#ifdef NETTSEND_PACKET_V1
+    uint32_t seen = 0;
+    uint32_t rejected = 0;
+    while (pkt_valid()) {
+        // Check the full body first so the ordinary-load parser cannot piece
+        // together a partial field from successful individual byte loads.
+        if (pkt_len() != FRAME_LEN - OFF_MSG_TYPE || parse_and_update())
+            rejected++;
+        seen++;
+        pkt_pop();
+    }
+    int status = 0;
+#else
+    int status = parse_and_update();
+#endif
+    uint32_t end = read_cycles();
 
-        /* Reset book and re-run for host timing. */
-        for (int i = 0; i < LEVELS; i++) {
-            book.bids[i].price = book.bids[i].quantity = 0;
-            book.asks[i].price = book.asks[i].quantity = 0;
-        }
-
-        clock_gettime(CLOCK_MONOTONIC, &t0);
-        for (int iter = 0; iter < HOST_ITERS; iter++) {
-            for (int i = 0; i < LEVELS; i++) {
-                book.bids[i].price = book.bids[i].quantity = 0;
-                book.asks[i].price = book.asks[i].quantity = 0;
+    total_cycles = end - start;
+#ifdef NETTSEND_PACKET_V1
+    messages_seen = seen;
+    messages_rejected = rejected;
+    // Store the average outside the measured region using RV32I operations.
+    uint32_t remaining = total_cycles;
+    uint32_t average = 0;
+    if (seen != 0) {
+        for (unsigned bit = 32; bit-- != 0;) {
+            if ((remaining >> bit) >= seen) {
+                remaining -= seen << bit;
+                average |= UINT32_C(1) << bit;
             }
-            run_sequence();
-        }
-        clock_gettime(CLOCK_MONOTONIC, &t1);
-        host_ns = (uint64_t)(t1.tv_sec - t0.tv_sec) * 1000000000ull +
-                  (uint64_t)(t1.tv_nsec - t0.tv_nsec);
-
-        printf("messages %u\n", FRAME_COUNT);
-        printf("best_bid %u\n", mailbox.best_bid);
-        printf("best_ask %u\n", mailbox.best_ask);
-        printf("expect_best_bid %u\n", EXPECT_BEST_BID);
-        printf("expect_best_ask %u\n", EXPECT_BEST_ASK);
-        printf("host_iters %d\n", HOST_ITERS);
-        printf("host_ns %llu\n", (unsigned long long)host_ns);
-        printf("ns_per_message %llu\n",
-               (unsigned long long)(host_ns / (HOST_ITERS * FRAME_COUNT)));
-        printf("total_cycles %u\n", mailbox.total_cycles);
-        printf("cycles_per_message %u\n", cycles_per_message);
-        for (uint32_t i = 0; i < FRAME_COUNT; i++) {
-            printf("msg %u cycles %u instret %u\n", i,
-                   mailbox.per_msg[i].cycles, mailbox.per_msg[i].instret);
-        }
-
-        if (mailbox.best_bid != EXPECT_BEST_BID ||
-            mailbox.best_ask != EXPECT_BEST_ASK) {
-            return 1;
         }
     }
+    cycles_per_message = average;
+#else
+    cycles_per_message = total_cycles;
 #endif
-
-    return 0;
+    workload_status = (uint32_t)status;
+    return status;
 }
+#endif

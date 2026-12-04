@@ -11,5 +11,6 @@ _start:
     j 1b
 2:
     call main
-3:
-    j 3b
+    .globl _exit
+_exit:
+    j _exit
