@@ -5,7 +5,7 @@ Supported: lui, auipc, jal, jalr, beq/bne/blt/bge/bltu/bgeu,
 addi/slti/sltiu/xori/ori/andi/slli/srli/srai,
 add/sub/sll/slt/sltu/xor/srl/sra/or/and,
 lb/lh/lw/lbu/lhu, sb/sh/sw,
-pkt.lb/pkt.lh/pkt.lw/pkt.valid/pkt.len/pkt.pop,
+pkt.lb/pkt.lh/pkt.lw/pkt.valid/pkt.len/pkt.pop, net.send,
 rdcycle/rdcycleh/rdinstret/rdinstreth, fence,
 li (pseudo), j, nop, .word, labels.
 """
@@ -253,8 +253,10 @@ def assemble(text: str) -> bytes:
             f3 = {"sb": 0, "sh": 1, "sw": 2}[op]
             imm, rs1 = parse_mem(parts[2])
             inst = enc_s(imm, reg(parts[1]), rs1, f3, 0x23)
+        elif op == "net.send":
+            inst = enc_i(0, 0, 6, reg(parts[1]), 0x0B)
         elif op.startswith("pkt."):
-            f3 = {"pkt.lb": 0, "pkt.lh": 1, "pkt.lw": 2, "pkt.valid": 3, "pkt.len": 4, "pkt.pop": 5}[op]
+            f3 = {"pkt.lb": 0, "pkt.lbu": 0, "pkt.lh": 1, "pkt.lhu": 1, "pkt.lw": 2, "pkt.valid": 3, "pkt.len": 4, "pkt.pop": 5}[op]
             if op == "pkt.pop":
                 inst = enc_i(0, 0, f3, 0, 0x0B)
             elif op in ("pkt.valid", "pkt.len"):
@@ -267,9 +269,6 @@ def assemble(text: str) -> bytes:
                     imm, rs1 = parse_mem(parts[2])
                     rd = reg(parts[1])
                 inst = enc_i(imm, rs1, f3, rd, 0x0B)
-        elif op in ("rdcycle", "rdcycleh", "rdinstret", "rdinstreth"):
-            csr = {"rdcycle": 0xC00, "rdcycleh": 0xC80, "rdinstret": 0xC02, "rdinstreth": 0xC82}[op]
-            inst = enc_i(csr, 0, 0b010, reg(parts[1]), 0x73)
         else:
             raise SystemExit(f"unsupported op {op} in: {line}")
 

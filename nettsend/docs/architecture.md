@@ -1,6 +1,6 @@
 # NettSend architecture
 
-See [CHANGELOG.md](CHANGELOG.md) for what landed and who it affects. The active RTL plan is [ethanrtl.md](ethanrtl.md); the implemented core contract is [core_contract.md](core_contract.md). This document is the contract for the in-order trading core under `nettsend/`. It does not target a Versal bitstream. `OOO_core/` is a throughput reference, not the trading core.
+See [CHANGELOG.md](CHANGELOG.md) for what landed and who it affects. This document is the contract for the in-order trading core under `nettsend/`. It does not target a Versal bitstream. `OOO_core/` is a throughput reference, not the trading core.
 
 ## Hierarchy
 
@@ -16,38 +16,7 @@ cpu
     └── cache_adapter_nb → dram_*
 ```
 
-`rtl/cpu.sv` exposes `dram_*`, `pkt_*`, plus `halted` / `fault_*` / counter / `trace` / `events`. Instruction and data ports (`imem_*`, `dmem_*`) are internal. Reset PC is `0xaaaaa000`. Packet window ports bypass the caches. A future TCM system wrapper (Ethan's chunk 2) is selectable beside this hierarchy; it is not in RTL yet.
-
-## Memory maps
-
-### Cache / unified map (`sw/link.ld`)
-
-| Region | Base | Size | Contents |
-| ------ | ---- | ---- | -------- |
-| ram | `0xAAAAA000` | 52 KiB | `.text`, `.rodata`, `.data`, `.bss`, stack |
-| `.rx_frames` | `0xAAAAD000` | 4 KiB | loader-filled frame image (NOLOAD) |
-| `.mailbox` | `0xAAAAE000` | 4 KiB | scoreboard mailbox (NOLOAD) |
-
-### TCM map proposal (`sw/link_tcm.ld`) — for Ethan's `test-elf`
-
-| Region | Base | Size | Contents |
-| ------ | ---- | ---- | -------- |
-| I-TCM | `0xAAAAA000` | 16 KiB | `.text` |
-| D-TCM | `0xAAAAE000` | 16 KiB | `.rodata`, `.data`, `.bss` |
-| `.rx_frames` | `0xAAAB2000` | 4 KiB | runtime frames |
-| `.mailbox` | `0xAAAB3000` | 1 KiB | mailbox |
-| stack | top `0xAAAB6000` | rest of 32 KiB D budget | |
-
-Symbols `_rx_frames_start`, `_mailbox_start`, `_stack_top` are exported. `sw/tick_tcm.map.txt` is produced by `llvm-nm` on `tick_tcm.elf`.
-
-### `.rx_frames` image format
-
-Loader-filled, not compiled into `.rodata`:
-
-1. `u32` LE frame count
-2. Repeated `frames.bin` records: `u16` LE length + that many bytes
-
-`tools/elf2hex.py --frames frames.bin --rx-addr <base>` builds this. The memory-load path walks it with `pkt_reset_frames` / `pkt_next_frame` in `sw/pkt.h`.
+`rtl/cpu.sv` exposes `dram_*` and `pkt_*`. Instruction and data ports (`imem_*`, `dmem_*`) are internal between the pipeline and the adapters. Reset PC is `0xaaaaa000`. Packet window ports bypass the caches.
 
 ## Memory and packet contracts
 
@@ -62,12 +31,14 @@ Loader-filled, not compiled into `.rodata`:
 Compare three layers on the same message sequence:
 
 1. Host software parse (`sw/tick_host`) — nanoseconds per message.
-2. In-order core with ordinary loads (`sw/tick.elf`) — cycles and retired instructions per message.
-3. Same program with `PKT.*` (`sw/tick_pkt.elf`) — cycles, instructions, and beat-to-`PKT.POP` latency.
+2. Cached core with ordinary loads (`sim/obj_bench/load.elf`) — cycles and retired instructions per message.
+3. Cached core with `PKT.*` (`sim/obj_bench/custom.elf`) — cycles, instructions, and beat-to-`PKT.POP` latency.
 
-Report minimum, p50, p99, and maximum. The first message is called out as cold-cache. Run with `make bench`; results land in [latency_results.md](latency_results.md).
+Run `make bench` to generate `sim/obj_bench/latency_results.md` with minimum, p50, p99, maximum, and the first cold-cache sample. The checked-in [latency report](latency_results.md) records the earlier baseline. The version 1 TCM core and its packet ownership interface are covered by the [RTL contract](rtl_interface_v1.md).
 
-CSR reads are serialized behind older MEM/WB work ([core_contract.md](core_contract.md)). `mailbox.overhead_cycles` is a back-to-back `rdcycle` pair measured once so consumers can subtract CSR sampling overhead from region totals.
+Linux is a later comparison. RV32I cannot boot it. On a Versal part, Linux belongs on the ARM PS (control plane). This pipeline belongs in PL (data plane). That split is not implemented here.
+
+The tick path is Ethernet, IPv4, and UDP. Network headers are big-endian; RISC-V registers are little-endian. Packet ops swap byte order when they write a register.
 
 ## Packet-window ISA
 
@@ -82,76 +53,64 @@ Custom-0 opcode `7'b0001011` (`op_b_pkt`). I-type; `rs1 + imm` is a byte offset 
 | 100    | `PKT.LEN`   | frame length in bytes                 |
 | 101    | `PKT.POP`   | retires the frame; writes no register |
 
-`sw/pkt.h` selects the implementation. Without `SPOT_PKT_ISA`, helpers walk `.rx_frames`. With `SPOT_PKT_ISA`, they assemble `.insn i 0x0B, ...`. The host build never defines `SPOT_PKT_ISA`.
+`sw/pkt.h` selects the implementation. Without `SPOT_PKT_ISA`, helpers index a packet image in memory. With `SPOT_PKT_ISA`, they assemble `.insn i 0x0B, ...`. The host build never defines `SPOT_PKT_ISA`.
+
+Top-level `pkt_*` ports: `pkt_valid`, `pkt_len`, `pkt_addr`, `pkt_rdata`, `pkt_pop`.
 
 ## Counters (CSR subset)
 
-See [core_contract.md](core_contract.md) for the authoritative rules (serialization, accepted encodings, faults). The four counter CSRs are `0xC00`/`0xC80` (cycle) and `0xC02`/`0xC82` (instret).
+Only `csrrs rd, csr, x0` (funct3 `010`, rs1 = 0) is decoded:
+
+| CSR    | Mnemonic   | Meaning                                      |
+| ------ | ---------- | -------------------------------------------- |
+| `0xC00`| `rdcycle`  | low 32 bits of a free-running cycle counter  |
+| `0xC80`| `rdcycleh` | high 32 bits                                 |
+| `0xC02`| `rdinstret`| low 32 bits of retired-instruction counter   |
+| `0xC82`| `rdinstreth` | high 32 bits                               |
+
+Other SYSTEM encodings are nops. No traps. Cycle values are timing-dependent; the ISS marks them tainted for commit-trace compare. Instret is exact.
 
 ## Mailbox
 
-Fixed `.mailbox` region (cache map `0xAAAAE000`; TCM map `0xAAAB3000`). Layout:
-
-| Offset | Field |
-| ------ | ----- |
-| 0 | `magic` (`NSMB` = `0x4E534D42`) |
-| 4 | `frame_count` |
-| 8 | `best_bid` |
-| 12 | `best_ask` |
-| 16 | `total_cycles` |
-| 20 | `total_instret` |
-| 24 | `flags` (`EMPTY_BID=1`, `EMPTY_ASK=2`, `BOTH_SIDES=4`) |
-| 28 | `dropped` (full-table inserts) |
-| 32 | `missing_deletes` |
-| 36 | `overhead_cycles` |
-| 40+ | `per_msg[i].{cycles,instret}` (8 bytes each, `MAX_FRAMES=64`) |
-
-The bench snoops committed stores via `trace` (dirty D-cache lines may never reach DRAM). Empty bid → `0`; empty ask → `0` + `EMPTY_ASK`. Spread (`ask - bid`) is only computed when both sides are non-empty.
+`sw/link.ld` places a fixed `.mailbox` region at `0xaaaae000`. Software writes per-message cycle and instret deltas, then the final book. The bench testbench snoops committed stores to that region (dirty D-cache lines may never reach DRAM).
 
 ## Shared fixture
 
 `tests/fixtures/build_frame.py` is the source of truth. It emits:
 
-- Default sequence as `frames.bin` (u16 length + bytes per frame).
-- Named edge sequences under `tests/fixtures/edges/` (`empty_ask`, `empty_bid`, `missing_delete`, `full_table`, `bid_only`).
-- Legacy `add_order.bin` / `add_order.hex`.
-- `sw/frame_data.h` with constants only (`FRAME_COUNT`, `MAX_FRAMES`, offsets, expected book). No compiled-in frame bytes.
+- A multi-message sequence (~32 Ethernet/IPv4/UDP frames) as `frames.bin` (u16 length + bytes per frame).
+- The legacy single-frame `add_order.bin` / `add_order.hex`.
+- `sw/frame_data.h` with `FRAME_COUNT`, frame tables, and expected final best bid / ask.
 
-Host oracle: `make test-host` runs `tests/test_tick_host.py` against the Python reference model.
+Message types in the UDP payload: `A` (add: side, price, qty) and `D` (delete: side, price). Offsets into each frame:
+
+| offset | field |
+| ------ | ----- |
+| 12 | EtherType `0x0800` |
+| 23 | IPv4 protocol 17 (UDP) |
+| 42 | message type (`A` or `D`) |
+| 43 | side, `0` bid / `1` ask |
+| 44 | price, big-endian int32 |
+| 48 | quantity, big-endian int32 (add only) |
 
 ## How to run
 
 Run from `nettsend/`. Need Python 3, Homebrew LLVM and LLD. Override with `LLVM_PREFIX` / `LLD_PREFIX`. Verilator is required for RTL tests.
 
 - `make all` — tools, fixtures, host, ELFs, smoke test.
-- `make check` — fixture check + `./sw/tick_host`.
-- `make test-host` — host oracle vs edge sequences.
+- `make check` — regenerate check + `./sw/tick_host`.
 - `make sim` — `tb_top` smoke (`PASS price 10000`).
-- `make test-pipeline` / `test-icache` / `test-dcache` / `test-integration` / `test-core-contract` — unit and ISS suites.
-- `make bench` — layers 2 and 3 on the cached core across seeds; writes `docs/latency_results.md`.
-- `make test` — all of the above including `bench` and `test-host`.
-- `make riscv` — cache + TCM ELFs/hex, disassembly gate, `tick_tcm.map.txt`.
-
-### Ethan handoff (`test-elf` loader)
-
-```bash
-make sw/tick_tcm.hex
-# produces:
-#   sw/tick_tcm.hex              (merged sparse)
-#   sw/tick_tcm_itcm.hex         (I-TCM)
-#   sw/tick_tcm_dtcm.hex         (D-TCM data)
-#   sw/tick_tcm_rx_frames.hex    (runtime frames at 0xaaab2000)
-#   sw/tick_tcm_mailbox.hex
-#   sw/tick_tcm.map.txt          (nm symbols)
-```
-
-Exact `elf2hex` invocation is in the Makefile `sw/tick_tcm.hex` rule (`--split` + `--frames` + `TCM_REGIONS`).
+- `make test-pipeline` / `test-icache` / `test-dcache` / `test-integration` — unit and ISS suites.
+- `make bench` — runs the cached frame benchmark across seeds and writes `sim/obj_bench/latency_results.md`.
+- `make test-ownership` — checks the version 1 packet store and descriptor queue with direct injection and both TCM ELFs.
+- `make test` — all of the above.
+- `make fixtures` / `make host` / `make riscv` / `make clean` — as named.
 
 ## Code map
 
 - `rtl/cpu.sv`, `rtl/cpu_pipeline.sv`, `rtl/regfile.sv`, `rtl/pkg/types.sv` — top and in-order core.
 - `rtl/memory/` — adapters and subsystem wrapping OoO cache RTL.
-- `sw/tick.c`, `sw/pkt.h`, `sw/start.S`, `sw/link.ld`, `sw/link_tcm.ld` — workload, maps, mailbox.
+- `sw/tick.c`, `sw/pkt.h`, `sw/start.S`, `sw/link.ld` — workload and mailbox.
 - `sim/pkt_axis_feeder.sv` — N-frame AXI-Stream window (`DEPTH` parameter).
 - `sim/tb_bench.sv` — ELF + AXIS + mailbox snoop + latency CSV.
-- `tools/rv32i_iss.py`, `tools/latency_report.py`, `tools/elf2hex.py`, `tools/check_disasm.py`.
+- `tools/rv32i_iss.py`, `tools/latency_report.py`, `tools/asm2hex.py`, `tools/elf2hex.py`.

@@ -11,12 +11,10 @@ LLD_PREFIX ?= $(shell if [ -x /opt/homebrew/opt/lld/bin/ld.lld ]; then echo /opt
 ifneq ($(LLVM_PREFIX),)
 CC := $(LLVM_PREFIX)/bin/clang
 OBJCOPY := $(LLVM_PREFIX)/bin/llvm-objcopy
-OBJDUMP := $(LLVM_PREFIX)/bin/llvm-objdump
 NM := $(LLVM_PREFIX)/bin/llvm-nm
 else
 CC := clang
 OBJCOPY := llvm-objcopy
-OBJDUMP := llvm-objdump
 NM := llvm-nm
 endif
 
@@ -27,9 +25,7 @@ LD_PATH := ld.lld
 endif
 
 HOST_CC ?= clang
-VERILATOR ?= $(if $(wildcard $(ROOT)/.tools/verilator-install/bin/verilator),$(ROOT)/.tools/verilator-install/bin/verilator,verilator)
-UVM_HOME ?= $(ROOT)/.tools/uvm-verilator
-export PERL5LIB := $(ROOT)/.tools/perl5:$(PERL5LIB)
+VERILATOR ?= verilator
 PYTHON ?= python3
 PIPELINE_SEEDS ?= 1 2 3 5 7 11 13 17 19 23 29 31 37 41 43 47 53 59 61 67
 INTEGRATION_SEEDS ?= 1 2 3 5 7 11 13 17 19 23
@@ -37,22 +33,9 @@ PIPELINE_TIMEOUT ?= 30000
 INTEGRATION_TIMEOUT ?= 100000
 
 RV_CFLAGS := -O2 -Wall -Wextra -std=c11 --target=riscv32 -march=rv32i_zicsr -mabi=ilp32 \
-	-ffreestanding -fno-builtin -fno-stack-protector -Isw
-RV_LDFLAGS := -nostdlib -nostartfiles --ld-path=$(LD_PATH) -Wl,-T,sw/link.ld
-RV_LDFLAGS_TCM := -nostdlib -nostartfiles --ld-path=$(LD_PATH) -Wl,-T,sw/link_tcm.ld
+	-ffreestanding -fno-builtin -fno-stack-protector -msmall-data-limit=0 -Isw
+RV_LDFLAGS := -nostdlib -nostartfiles --ld-path=$(LD_PATH) -Wl,--no-relax,-T,sw/link.ld
 HOST_CFLAGS := -O2 -Wall -Wextra -std=c11 -DHOST_BUILD -Isw
-
-# Cache-map regions for elf2hex range checks
-CACHE_REGIONS := \
-	--region ram:0xaaaaa000:0xd000 \
-	--region rx_frames:0xaaaad000:0x1000 \
-	--region mailbox:0xaaaae000:0x1000
-TCM_REGIONS := \
-	--region itcm:0xaaaaa000:0x4000 \
-	--region dtcm:0xaaaae000:0x4000 \
-	--region rx_frames:0xaaab2000:0x1000 \
-	--region mailbox:0xaaab3000:0x400 \
-	--region stack_res:0xaaab3400:0x2c00
 
 # Packages first
 PKG_SRCS := \
@@ -82,18 +65,19 @@ SRAM_SRCS := \
 	sim/sram/mp_cache_tag_array.sv
 
 PIPE_SRCS := \
+	rtl/network/pkt_exec.sv \
 	rtl/regfile.sv \
 	rtl/cpu_pipeline.sv
 
-UVM_SRCS := \
-	$(UVM_HOME)/src/uvm_pkg.sv \
-	rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv \
-	rtl/regfile.sv rtl/cpu_pipeline.sv sim/core_checker.sv \
-	uvm/ns_cpu_if.sv uvm/ns_cpu_uvm_pkg.sv uvm/ns_cpu_tb.sv
-
-UVM_VL_FLAGS := --timing --assert --coverage-user --top-module ns_cpu_tb \
-	-Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD \
-	+define+UVM_NO_DPI +incdir+$(UVM_HOME)/src +incdir+uvm
+CORE_PKGS := rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv
+TCM_SRCS := rtl/memory/tcm_bank.sv rtl/cpu_tcm.sv
+OWNERSHIP_SRCS := rtl/network/packet_store.sv rtl/network/slot_allocator.sv \
+                  rtl/network/descriptor_queue.sv rtl/network/packet_ownership.sv
+RX_SRCS := rtl/network/rx_pkg.sv rtl/network/rx_stream_adapter.sv rtl/network/rx_frame_capture.sv
+FEED_SRCS := rtl/network/rx_feed_header.sv rtl/network/rx_feed_parser.sv rtl/network/rx_feed.sv
+TX_SERIAL_SRCS := rtl/network/tx_pkg.sv rtl/network/tx_stream_adapter.sv rtl/network/tx_serializer.sv
+RX_SYSTEM_SRCS := $(CORE_PKGS) $(PIPE_SRCS) $(TCM_SRCS) $(RX_SRCS) $(OWNERSHIP_SRCS) $(FEED_SRCS) \
+                  $(TX_SERIAL_SRCS) rtl/network/tx_command_queue.sv rtl/network/nettsend_mmio.sv rtl/nettsend_rx_system.sv
 
 MEM_SRCS := \
 	rtl/memory/icache_adapter.sv \
@@ -109,11 +93,13 @@ COMMON_VL_FLAGS := --binary --timing --assert -j 1 --timescale 1ns/1ps \
 
 ASM_SRC := $(wildcard tests/asm/*.s)
 ASM_HEX := $(ASM_SRC:.s=.hex)
+MMIO_HEX := $(patsubst %.s,%.hex,$(wildcard tests/mmio/*.s))
 
 .PHONY: all tools fixtures check host riscv asm sim check-verilator check-cache \
-	contract contract-check test-contract test-build test-host test-memory-models test-core-contract lint-core \
-	test-pipeline test-icache test-dcache test-integration bench test \
-	check-uvm build-uvm-verilator build-uvm-verilator-rollover test-uvm-smoke test-uvm-sequences test-uvm-suite clean
+	contract contract-check test-contract test-build test-memory-models test-core-contract lint-core \
+	test-pipeline test-icache test-dcache test-integration lint-tcm lint-pkt-v1 test-elf test-pkt-v1 \
+	lint-ownership test-ownership lint-rx test-rx test-rx-feed lint-rx-system test-rx-system test-tx test-tx-serializer \
+	test-e2e bench-replay bench test clean
 
 all: tools fixtures host riscv asm sim
 
@@ -148,55 +134,65 @@ test-contract: contract-check check-verilator
 test-build:
 	$(PYTHON) -m unittest discover -s tests -p 'test_build.py' -v
 
-test-host: fixtures host
-	$(PYTHON) -m unittest discover -s tests -p 'test_tick_host.py' -v
-
 lint-core: contract-check check-verilator
 	$(VERILATOR) --lint-only --timing --assert -Wall \
 		-Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-EOFNEWLINE \
-		--top-module cpu_pipeline rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv rtl/regfile.sv rtl/cpu_pipeline.sv
-
-check-uvm: check-verilator
-	@test -f "$(UVM_HOME)/src/uvm_pkg.sv" || { echo "missing UVM library: $(UVM_HOME)"; exit 1; }
-	$(VERILATOR) --lint-only $(UVM_VL_FLAGS) $(UVM_SRCS)
-
-sim/obj_uvm_verilator/Vns_cpu_tb: Makefile $(UVM_SRCS) uvm/ns_cpu_coverage.svh uvm/ns_cpu_effect_scoreboard.svh uvm/ns_cpu_sequences.svh uvm/ns_cpu_tests.svh | check-verilator
-	$(VERILATOR) --binary $(UVM_VL_FLAGS) -j 8 -Mdir sim/obj_uvm_verilator $(UVM_SRCS)
-
-build-uvm-verilator: sim/obj_uvm_verilator/Vns_cpu_tb
-
-sim/obj_uvm_verilator_rollover/Vns_cpu_tb: Makefile $(UVM_SRCS) uvm/ns_cpu_coverage.svh uvm/ns_cpu_effect_scoreboard.svh uvm/ns_cpu_sequences.svh uvm/ns_cpu_tests.svh | check-verilator
-	$(VERILATOR) --binary $(UVM_VL_FLAGS) -j 8 \
-		-GCYCLE_RESET_VALUE=64\'h00000000fffffff0 -GINSTRET_RESET_VALUE=64\'h00000000fffffffc \
-		-Mdir sim/obj_uvm_verilator_rollover $(UVM_SRCS)
-
-build-uvm-verilator-rollover: sim/obj_uvm_verilator_rollover/Vns_cpu_tb
-
-test-uvm-smoke: build-uvm-verilator
-	$(PYTHON) tools/run_uvm_verilator.py
-
-test-uvm-sequences: build-uvm-verilator
-	$(PYTHON) tools/run_uvm_sequences.py
-
-test-uvm-suite:
-	$(PYTHON) tools/run_uvm_suite.py --run
-	$(PYTHON) tools/run_uvm_sequences.py
+		--top-module cpu_pipeline $(CORE_PKGS) $(PIPE_SRCS)
 
 test-core-contract: contract-check check-verilator lint-core
 	$(PYTHON) -m unittest discover -s tests -p 'test_iss.py' -v
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_core_contract \
 		-Mdir sim/obj_core_contract rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv \
-		rtl/regfile.sv rtl/cpu_pipeline.sv sim/mem_delay.sv sim/core_checker.sv sim/tb_core_contract.sv
+		$(PIPE_SRCS) sim/mem_delay.sv sim/core_checker.sv sim/tb_core_contract.sv
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_core_contract \
 		-GCYCLE_RESET_VALUE=64\'h00000000fffffff0 -GINSTRET_RESET_VALUE=64\'h00000000fffffffc \
 		-Mdir sim/obj_core_rollover rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv \
-		rtl/regfile.sv rtl/cpu_pipeline.sv sim/mem_delay.sv sim/core_checker.sv sim/tb_core_contract.sv
+		$(PIPE_SRCS) sim/mem_delay.sv sim/core_checker.sv sim/tb_core_contract.sv
 	$(PYTHON) tools/test_core_contract.py
 
 test-memory-models: check-verilator
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_memory_models \
 		-Mdir sim/obj_memory_models sim/mem_delay.sv sim/dram_model.sv sim/tb_memory_models.sv
 	sim/obj_memory_models/Vtb_memory_models
+
+lint-tcm: contract-check check-verilator
+	$(VERILATOR) --lint-only --timing --assert -Wall \
+		-Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-EOFNEWLINE \
+		--top-module cpu_tcm $(CORE_PKGS) $(PIPE_SRCS) $(TCM_SRCS)
+
+lint-pkt-v1: contract-check check-verilator
+	$(VERILATOR) --lint-only --timing --assert -Wall \
+		-Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-EOFNEWLINE \
+		--top-module cpu_tcm -GPACKET_V1=1\'b1 $(CORE_PKGS) $(PIPE_SRCS) $(TCM_SRCS)
+
+V1_ELF_DIR := sim/obj_pkt_v1
+V1_ELFS := $(V1_ELF_DIR)/load.elf $(V1_ELF_DIR)/custom.elf
+V1_ELF_DEPS := sw/tick.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h sw/nettsend_v1.h
+
+$(V1_ELF_DIR)/load.elf: $(V1_ELF_DEPS)
+	@mkdir -p $(V1_ELF_DIR)
+	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) -DNETTSEND_PACKET_V1 sw/start.S sw/tick.c -o $@
+
+$(V1_ELF_DIR)/custom.elf: $(V1_ELF_DEPS)
+	@mkdir -p $(V1_ELF_DIR)
+	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) -DNETTSEND_PACKET_V1 -DSPOT_PKT_ISA sw/start.S sw/tick.c -o $@
+
+test-pkt-v1: lint-pkt-v1 $(V1_ELFS)
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_pkt_v1 \
+		-Mdir sim/obj_pkt_v1 $(CORE_PKGS) $(PIPE_SRCS) $(TCM_SRCS) sim/core_checker.sv sim/tb_pkt_v1.sv
+	$(PYTHON) tools/test_pkt_v1.py
+	$(PYTHON) tools/test_pkt_workload.py --nm "$(NM)"
+
+test-elf: sw/tick.elf lint-tcm
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_tcm_bank \
+		-Mdir sim/obj_tcm_bank rtl/memory/tcm_bank.sv sim/tb_tcm_bank.sv
+	sim/obj_tcm_bank/Vtb_tcm_bank
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_elf \
+		-Mdir sim/obj_elf $(CORE_PKGS) $(PIPE_SRCS) $(TCM_SRCS) sim/core_checker.sv sim/tb_elf.sv
+	$(HOST_CC) $(HOST_CFLAGS) -Werror -fsanitize=undefined -fno-sanitize-recover=undefined \
+		sw/tick.c -o sim/obj_elf/tick_sanitized
+	$(PYTHON) -m unittest discover -s tests -p 'test_elf2hex.py' -v
+	$(PYTHON) tools/test_elf.py --nm "$(NM)"
 
 fixtures: sw/frame_data.h
 
@@ -208,38 +204,21 @@ check: sw/frame_data.h sw/tick_host
 	./sw/tick_host
 
 host: sw/tick_host
-sw/tick_host: sw/tick.c sw/pkt.h sw/frame_data.h
+sw/tick_host: sw/tick.c sw/pkt.h sw/frame_data.h sw/nettsend_v1.h
 	$(HOST_CC) $(HOST_CFLAGS) sw/tick.c -o $@
 
-riscv: sw/tick.elf sw/tick.bin sw/tick_pkt.elf sw/tick_tcm.elf sw/tick_pkt_tcm.elf \
-	sw/tick.hex sw/tick_pkt.hex sw/tick_tcm.hex
-sw/tick.elf: sw/tick.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h
+riscv: sw/tick.elf sw/tick.bin sw/tick_pkt.elf
+sw/tick.elf: sw/tick.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h sw/nettsend_v1.h
 	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) sw/start.S sw/tick.c -o $@
-	$(PYTHON) tools/check_disasm.py $@ --objdump $(OBJDUMP) --nm $(NM) --require-rx
-sw/tick_pkt.elf: sw/tick.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h
+sw/tick_pkt.elf: sw/tick.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h sw/nettsend_v1.h
 	$(CC) $(RV_CFLAGS) -DSPOT_PKT_ISA $(RV_LDFLAGS) sw/start.S sw/tick.c -o $@
-	$(PYTHON) tools/check_disasm.py $@ --objdump $(OBJDUMP) --nm $(NM)
-sw/tick_tcm.elf: sw/tick.c sw/start.S sw/link_tcm.ld sw/pkt.h sw/frame_data.h
-	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS_TCM) sw/start.S sw/tick.c -o $@
-	$(PYTHON) tools/check_disasm.py $@ --objdump $(OBJDUMP) --nm $(NM) --require-rx
-	$(NM) $@ > sw/tick_tcm.map.txt
-sw/tick_pkt_tcm.elf: sw/tick.c sw/start.S sw/link_tcm.ld sw/pkt.h sw/frame_data.h
-	$(CC) $(RV_CFLAGS) -DSPOT_PKT_ISA $(RV_LDFLAGS_TCM) sw/start.S sw/tick.c -o $@
-	$(PYTHON) tools/check_disasm.py $@ --objdump $(OBJDUMP) --nm $(NM)
 sw/tick.bin: sw/tick.elf
 	$(OBJCOPY) -O binary $< $@
-sw/tick.hex: sw/tick.elf tools/elf2hex.py tests/fixtures/frames.bin
-	$(PYTHON) tools/elf2hex.py $< -o $@ $(CACHE_REGIONS) \
-		--frames tests/fixtures/frames.bin --rx-addr 0xaaaad000
-sw/tick_pkt.hex: sw/tick_pkt.elf tools/elf2hex.py
-	$(PYTHON) tools/elf2hex.py $< -o $@ $(CACHE_REGIONS)
-sw/tick_tcm.hex: sw/tick_tcm.elf tools/elf2hex.py tests/fixtures/frames.bin
-	$(PYTHON) tools/elf2hex.py $< -o $@ $(TCM_REGIONS) --split \
-		--frames tests/fixtures/frames.bin --rx-addr 0xaaab2000
-sw/tick_pkt_tcm.hex: sw/tick_pkt_tcm.elf tools/elf2hex.py
-	$(PYTHON) tools/elf2hex.py $< -o $@ $(TCM_REGIONS) --split
 
 asm: $(ASM_HEX)
+tests/mmio/%.hex: tests/mmio/%.s tools/asm2hex.py
+	$(PYTHON) tools/asm2hex.py $< -o $@
+
 tests/asm/%.hex: tests/asm/%.s tools/asm2hex.py
 	$(PYTHON) tools/asm2hex.py $< -o $@
 
@@ -248,7 +227,7 @@ sim: fixtures check-verilator
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_top \
 		-Mdir sim/obj \
 		-Irtl -Irtl/pkg \
-		rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv rtl/regfile.sv rtl/cpu_pipeline.sv \
+		$(CORE_PKGS) $(PIPE_SRCS) \
 		sim/pkt_axis_feeder.sv sim/tb_top.sv
 	sim/obj/Vtb_top
 
@@ -257,7 +236,7 @@ test-pipeline: asm check-verilator
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_pipeline \
 		-Mdir sim/obj_pipeline \
 		-Irtl -Irtl/pkg \
-		rtl/pkg/nettsend_v1_pkg.sv rtl/pkg/types.sv rtl/regfile.sv rtl/cpu_pipeline.sv \
+		$(CORE_PKGS) $(PIPE_SRCS) \
 		sim/mem_delay.sv sim/core_checker.sv sim/tb_pipeline.sv
 	@mkdir -p sim/obj_pipeline
 	@set -eu; for prog in $(ASM_HEX); do \
@@ -297,7 +276,7 @@ test-dcache: check-verilator check-cache
 	sim/obj_dcache/Vtb_dcache_adapter +SEED=3
 
 # ---- Full integration ----
-test-integration: asm check-verilator check-cache
+test-integration: asm $(MMIO_HEX) check-verilator check-cache
 	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_cache_integration \
 		-Mdir sim/obj_integration \
 		-Irtl -Irtl/pkg -Irtl/memory \
@@ -315,54 +294,172 @@ test-integration: asm check-verilator check-cache
 	      --csr-events sim/obj_integration/csr.csv --compare sim/obj_integration/dut.csv || exit 1; \
 	  done; \
 	done
+	sim/obj_integration/Vtb_cache_integration +PROG=tests/mmio/read.hex +EXPECT_MMIO=40000ffc +EXPECT_PREFIX=2
+	sim/obj_integration/Vtb_cache_integration +PROG=tests/mmio/write.hex +EXPECT_MMIO=40000000 +EXPECT_PREFIX=1
+	sim/obj_integration/Vtb_cache_integration +PROG=tests/mmio/fetch.hex +EXPECT_MMIO=40000000 +EXPECT_PREFIX=2
 	@echo "PASS test-integration"
 
-# ---- Three-layer latency bench (cache hierarchy) ----
-bench: fixtures riscv sw/tick.hex sw/tick_pkt.hex host check-verilator check-cache
-	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_bench \
-		-Mdir sim/obj_bench \
-		-Irtl -Irtl/pkg -Irtl/memory \
-		$(PKG_SRCS) $(HELPER_SRCS) $(SRAM_SRCS) $(CACHE_SRCS) \
-		$(PIPE_SRCS) $(MEM_SRCS) \
-		sim/dram_model.sv sim/pkt_axis_feeder.sv sim/core_checker.sv sim/tb_bench.sv
-	@mkdir -p sim/obj_bench
-	@./sw/tick_host > sim/obj_bench/host.txt
-	@set -eu; for seed in 1 2 3 5 7 11 13 17 19 23; do \
-	  echo "== bench tick.elf (loads) seed=$$seed =="; \
-	  sim/obj_bench/Vtb_bench +PROG=sw/tick.hex +SEED=$$seed +USE_PKT=0 \
-	    +STATS=sim/obj_bench/stats_l2_$$seed.csv +TRACE=sim/obj_bench/dut_l2.csv \
-	    +CSR_EVENTS=sim/obj_bench/csr_l2.csv \
-	    +TIMEOUT=500000; \
-	  echo "== bench tick_pkt.elf seed=$$seed =="; \
-	  sim/obj_bench/Vtb_bench +PROG=sw/tick_pkt.hex +SEED=$$seed +USE_PKT=1 \
-	    +FRAMES=tests/fixtures/frames.bin \
-	    +STATS=sim/obj_bench/stats_l3_$$seed.csv +TRACE=sim/obj_bench/dut_l3.csv \
-	    +CSR_EVENTS=sim/obj_bench/csr_l3.csv \
-	    +TIMEOUT=500000; \
-	done
-	$(PYTHON) tools/rv32i_iss.py --mem sw/tick.hex --base 0xaaaaa000 --max-inst 50000 \
-	  --csr-events sim/obj_bench/csr_l2.csv \
-	  --trace sim/obj_bench/iss_l2.csv --compare sim/obj_bench/dut_l2.csv
-	$(PYTHON) tools/rv32i_iss.py --mem sw/tick_pkt.hex --base 0xaaaaa000 \
-	  --frames tests/fixtures/frames.bin --max-inst 50000 \
-	  --csr-events sim/obj_bench/csr_l3.csv \
-	  --trace sim/obj_bench/iss_l3.csv --compare sim/obj_bench/dut_l3.csv
-	$(PYTHON) tools/latency_report.py \
-	  --host sim/obj_bench/host.txt \
-	  --l2 'sim/obj_bench/stats_l2_*.csv' \
-	  --l3 'sim/obj_bench/stats_l3_*.csv' \
-	  --out docs/latency_results.md
-	@echo "PASS bench"
+lint-ownership: contract-check check-verilator
+	$(VERILATOR) --lint-only --assert -Wall -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM \
+		--top-module packet_ownership rtl/pkg/nettsend_v1_pkg.sv $(OWNERSHIP_SRCS)
 
-test: test-build test-host test-contract test-memory-models test-core-contract lint-core sim \
-	test-pipeline test-icache test-dcache test-integration bench
+test-ownership: lint-ownership $(V1_ELFS)
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_packet_ownership -Mdir sim/obj_ownership \
+		rtl/pkg/nettsend_v1_pkg.sv $(OWNERSHIP_SRCS) sim/tb_packet_ownership.sv
+	@set -eu; for seed in 2 5 9 16; do sim/obj_ownership/Vtb_packet_ownership +SEED=$$seed; done
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_packet_ownership -GSLOT_COUNT=3 -GDESC_DEPTH=5 \
+		-Mdir sim/obj_ownership_odd rtl/pkg/nettsend_v1_pkg.sv $(OWNERSHIP_SRCS) sim/tb_packet_ownership.sv
+	@set -eu; for seed in 2 5 9 16; do sim/obj_ownership_odd/Vtb_packet_ownership +SEED=$$seed; done
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_packet_ownership -GNEAR_WRAP=1\'b1 \
+		-Mdir sim/obj_ownership_wrap rtl/pkg/nettsend_v1_pkg.sv $(OWNERSHIP_SRCS) sim/tb_packet_ownership.sv
+	sim/obj_ownership_wrap/Vtb_packet_ownership
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_owned_workload -Mdir sim/obj_owned \
+		$(CORE_PKGS) $(PIPE_SRCS) $(TCM_SRCS) $(OWNERSHIP_SRCS) sim/core_checker.sv sim/tb_owned_workload.sv
+	$(PYTHON) tools/test_pkt_workload.py --owned --nm "$(NM)"
+
+lint-rx: lint-ownership
+	$(VERILATOR) --lint-only --assert -Wall -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM \
+		--top-module rx_feed rtl/pkg/nettsend_v1_pkg.sv $(RX_SRCS) $(OWNERSHIP_SRCS) $(FEED_SRCS)
+
+RX_FEED_WIDTHS ?= 4 16 64
+RX_FEED_SEEDS ?= 2 5 9 16
+
+test-rx: lint-rx test-rx-feed
+	@set -eu; for width in 4 16 64; do \
+	  dir=sim/obj_rx/bytes_$$width; mkdir -p $$dir; \
+	  $(VERILATOR) --binary --timing --assert -j 1 --timescale 1ns/1ps -Wall \
+	    -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY -Wno-BLKSEQ \
+	    --top-module tb_rx_capture -GDATA_BYTES=$$width \
+	    -Mdir $$dir rtl/pkg/nettsend_v1_pkg.sv $(RX_SRCS) $(OWNERSHIP_SRCS) sim/tb_rx_capture.sv; \
+	  for seed in 2 5 9 16; do $$dir/Vtb_rx_capture +SEED=$$seed; done; \
+	done
+
+test-rx-feed: lint-rx
+	@set -eu; for width in $(RX_FEED_WIDTHS); do \
+	  depth=16; if [ $$width = 4 ]; then depth=5; fi; \
+	  dir=sim/obj_rx_feed/bytes_$$width; mkdir -p $$dir; \
+	  $(VERILATOR) --binary --timing --assert -j 1 --timescale 1ns/1ps -Wall \
+	    -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-BLKSEQ \
+	    --top-module tb_rx_feed -GDATA_BYTES=$$width -GDESC_DEPTH=$$depth -Mdir $$dir \
+	    rtl/pkg/nettsend_v1_pkg.sv $(RX_SRCS) $(OWNERSHIP_SRCS) $(FEED_SRCS) sim/tb_rx_feed.sv; \
+	  $(PYTHON) tools/test_rx_feed.py --sim $$dir/Vtb_rx_feed --depth $$depth --seeds $(RX_FEED_SEEDS); \
+	done
+	@mkdir -p sim/obj_rx_feed/epoch
+	$(VERILATOR) --binary --timing --assert -j 1 --timescale 1ns/1ps -Wall \
+		-Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-BLKSEQ --top-module tb_rx_feed -GNEAR_EPOCH=1\'b1 \
+		-Mdir sim/obj_rx_feed/epoch rtl/pkg/nettsend_v1_pkg.sv $(RX_SRCS) $(OWNERSHIP_SRCS) $(FEED_SRCS) sim/tb_rx_feed.sv
+	$(PYTHON) tools/test_rx_feed.py --sim sim/obj_rx_feed/epoch/Vtb_rx_feed --depth 16 --seeds 2 --near-epoch
+
+RX_SYSTEM_DIR := sim/obj_rx_system
+RX_SYSTEM_ELFS := $(RX_SYSTEM_DIR)/load.elf $(RX_SYSTEM_DIR)/custom.elf
+RX_SYSTEM_DEPS := sw/rx_replay.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h sw/nettsend_v1.h
+RX_SYSTEM_SEEDS ?= 2 5 9
+
+$(RX_SYSTEM_DIR)/load.elf: $(RX_SYSTEM_DEPS)
+	@mkdir -p $(RX_SYSTEM_DIR)
+	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) -Werror -DNETTSEND_PACKET_V1 -DNETTSEND_ENABLE_SEND sw/start.S sw/rx_replay.c -o $@
+
+$(RX_SYSTEM_DIR)/custom.elf: $(RX_SYSTEM_DEPS)
+	@mkdir -p $(RX_SYSTEM_DIR)
+	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) -Werror -DNETTSEND_PACKET_V1 -DNETTSEND_ENABLE_SEND -DSPOT_PKT_ISA sw/start.S sw/rx_replay.c -o $@
+
+lint-rx-system: contract-check check-verilator
+	$(VERILATOR) --lint-only --timing --assert -Wall \
+		-Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY -Wno-EOFNEWLINE \
+		--top-module nettsend_rx_system $(RX_SYSTEM_SRCS)
+
+$(RX_SYSTEM_DIR)/Vtb_rx_system: $(RX_SYSTEM_SRCS) sim/core_checker.sv sim/tb_rx_system.sv | check-verilator
+	@mkdir -p $(RX_SYSTEM_DIR)
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_rx_system -Mdir $(RX_SYSTEM_DIR) \
+		$(RX_SYSTEM_SRCS) sim/core_checker.sv sim/tb_rx_system.sv
+
+test-rx-system: lint-rx-system $(RX_SYSTEM_ELFS) $(RX_SYSTEM_DIR)/Vtb_rx_system
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_nettsend_mmio -Mdir $(RX_SYSTEM_DIR)/mmio \
+		rtl/pkg/nettsend_v1_pkg.sv rtl/network/rx_pkg.sv rtl/network/nettsend_mmio.sv sim/tb_nettsend_mmio.sv
+	$(RX_SYSTEM_DIR)/mmio/Vtb_nettsend_mmio
+	$(PYTHON) tools/test_rx_system.py --nm "$(NM)" --seeds $(RX_SYSTEM_SEEDS)
+
+TX_TEST_DIR := sim/obj_tx
+test-tx: lint-rx-system
+	@set -eu; for depth in 8 3; do \
+	  dir=$(TX_TEST_DIR)/depth_$$depth; mkdir -p $$dir; \
+	  $(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_tx_command_queue -GDEPTH=$$depth -Mdir $$dir \
+	    rtl/pkg/nettsend_v1_pkg.sv rtl/network/rx_pkg.sv rtl/network/tx_command_queue.sv sim/tb_tx_command_queue.sv; \
+	  for seed in 2 5 9 16; do $$dir/Vtb_tx_command_queue +SEED=$$seed; done; \
+	done
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_tx_command_queue -GNEAR_ID=1\'b1 \
+		-Mdir $(TX_TEST_DIR)/near_id rtl/pkg/nettsend_v1_pkg.sv rtl/network/rx_pkg.sv \
+		rtl/network/tx_command_queue.sv sim/tb_tx_command_queue.sv
+	$(TX_TEST_DIR)/near_id/Vtb_tx_command_queue
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_pkt_v1 -GENABLE_SEND=1\'b1 -Mdir $(TX_TEST_DIR) \
+		$(CORE_PKGS) $(PIPE_SRCS) $(TCM_SRCS) sim/core_checker.sv sim/tb_pkt_v1.sv
+	$(PYTHON) tools/test_send_core.py
+
+TX_SERIAL_TEST_DIR := sim/obj_tx_serializer
+TX_SERIAL_WIDTHS ?= 4 7 16 64 128
+test-tx-serializer: lint-rx-system
+	@set -eu; for width in $(TX_SERIAL_WIDTHS); do \
+	  alt=0; options=; \
+	  if [ $$width = 7 ] || [ $$width = 64 ]; then alt=1; options=--alternate; fi; \
+	  dir=$(TX_SERIAL_TEST_DIR)/bytes_$$width; mkdir -p $$dir; \
+	  $(VERILATOR) --binary --timing --assert -j 1 --timescale 1ns/1ps -Wall \
+	    -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-BLKSEQ \
+	    --top-module tb_tx_serializer -GDATA_BYTES=$$width -GALT_NETWORK=1\'b$$alt -Mdir $$dir \
+	    rtl/pkg/nettsend_v1_pkg.sv $(TX_SERIAL_SRCS) sim/tb_tx_serializer.sv; \
+	  $(PYTHON) tools/test_tx_serializer.py --sim $$dir/Vtb_tx_serializer --width $$width $$options; \
+	done
+
+REPLAY_DIR := sim/obj_replay
+REPLAY_ELFS := $(REPLAY_DIR)/load.elf $(REPLAY_DIR)/custom.elf
+REPLAY_FLAGS := -DNETTSEND_PACKET_V1 -DNETTSEND_ENABLE_SEND -DNETTSEND_REPLAY_MAX_MESSAGES=384
+
+$(REPLAY_DIR)/load.elf: $(RX_SYSTEM_DEPS)
+	@mkdir -p $(REPLAY_DIR)
+	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) -Werror $(REPLAY_FLAGS) sw/start.S sw/rx_replay.c -o $@
+
+$(REPLAY_DIR)/custom.elf: $(RX_SYSTEM_DEPS)
+	@mkdir -p $(REPLAY_DIR)
+	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) -Werror $(REPLAY_FLAGS) -DSPOT_PKT_ISA sw/start.S sw/rx_replay.c -o $@
+
+test-e2e: test-rx-system $(REPLAY_ELFS)
+	$(PYTHON) tools/bench_replay.py --nm "$(NM)" --smoke
+
+bench-replay: lint-rx-system $(REPLAY_ELFS) $(RX_SYSTEM_DIR)/Vtb_rx_system
+	$(PYTHON) tools/bench_replay.py --nm "$(NM)" --verilator "$(VERILATOR)" --cc "$(CC)"
+
+# Legacy full-frame AXI/cache benchmark from main.
+BENCH_DIR := sim/obj_bench
+BENCH_DEPS := sw/tick_bench.c sw/start.S sw/link.ld sw/pkt.h sw/frame_data.h sw/nettsend_v1.h
+BENCH_SEEDS ?= $(INTEGRATION_SEEDS)
+
+$(BENCH_DIR)/host: $(BENCH_DEPS)
+	@mkdir -p $(BENCH_DIR)
+	$(HOST_CC) $(HOST_CFLAGS) sw/tick_bench.c -o $@
+
+$(BENCH_DIR)/load.elf: $(BENCH_DEPS)
+	@mkdir -p $(BENCH_DIR)
+	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) sw/start.S sw/tick_bench.c -o $@
+
+$(BENCH_DIR)/custom.elf: $(BENCH_DEPS)
+	@mkdir -p $(BENCH_DIR)
+	$(CC) $(RV_CFLAGS) $(RV_LDFLAGS) -DSPOT_PKT_ISA sw/start.S sw/tick_bench.c -o $@
+
+$(BENCH_DIR)/%.hex: $(BENCH_DIR)/%.elf tools/elf2hex.py
+	$(PYTHON) tools/elf2hex.py $< -o $@
+
+bench: $(BENCH_DIR)/host $(BENCH_DIR)/load.hex $(BENCH_DIR)/custom.hex check-verilator check-cache
+	$(VERILATOR) $(COMMON_VL_FLAGS) --top-module tb_bench \
+		-Mdir $(BENCH_DIR) $(PKG_SRCS) $(HELPER_SRCS) $(SRAM_SRCS) $(CACHE_SRCS) \
+		$(PIPE_SRCS) $(MEM_SRCS) sim/dram_model.sv sim/core_checker.sv sim/pkt_axis_feeder.sv sim/tb_bench.sv
+	$(PYTHON) tools/run_bench.py --nm "$(NM)" --seeds $(BENCH_SEEDS)
+
+test: test-build test-contract test-memory-models test-core-contract test-elf test-pkt-v1 test-ownership test-rx test-e2e test-tx test-tx-serializer sim test-pipeline test-icache test-dcache test-integration bench
 	@echo "PASS all NettSend tests"
 
 clean:
-	rm -f sw/tick_host sw/tick.elf sw/tick.bin sw/tick_pkt.elf sw/tick.hex sw/tick_pkt.hex
-	rm -f sw/tick_tcm.elf sw/tick_pkt_tcm.elf sw/tick_tcm.hex sw/tick_pkt_tcm.hex
-	rm -f sw/tick_tcm.map.txt sw/tick_tcm_*.hex sw/tick_pkt_tcm_*.hex
-	rm -f tests/asm/*.hex
+	rm -f sw/tick_host sw/tick.elf sw/tick.bin sw/tick_pkt.elf
+	rm -f tests/asm/*.hex tests/mmio/*.hex
 	rm -rf sim/obj sim/obj_pipeline sim/obj_icache sim/obj_dcache sim/obj_integration \
-		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover \
-		sim/obj_bench
+		sim/obj_contract sim/obj_memory_models sim/obj_core_contract sim/obj_core_rollover sim/obj_tcm_bank sim/obj_elf sim/obj_pkt_v1 sim/obj_bench \
+		sim/obj_ownership sim/obj_ownership_odd sim/obj_ownership_wrap sim/obj_owned sim/obj_rx sim/obj_rx_feed \
+		$(RX_SYSTEM_DIR) $(TX_TEST_DIR) $(TX_SERIAL_TEST_DIR) $(REPLAY_DIR)

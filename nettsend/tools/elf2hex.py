@@ -1,236 +1,163 @@
 #!/usr/bin/env python3
-"""Convert a bare-metal RV32 ELF into sparse word-hex for Verilator / ISS.
-
-Supports multiple @addr blocks (one per PT_LOAD), BSS zero-fill via p_memsz,
---region range checks, --split per-region outputs, and --blob addr=file merges.
-"""
+"""Convert an RV32 image to flat bus-addressed hex or two TCM RAM images."""
 
 from __future__ import annotations
 
 import argparse
-import struct
-import sys
+from dataclasses import dataclass
 from pathlib import Path
+import struct
 
+ROOT = Path(__file__).resolve().parents[1]
 RESET_PC = 0xAAAAA000
+ITCM_BYTES = 16 * 1024
+DTCM_BASE = 0xAAAB0000
+DTCM_BYTES = 32 * 1024
+PACKET_BASE = DTCM_BASE + 0x7000
+PACKET_BYTES = 52
+STACK_BOTTOM = DTCM_BASE + 0x7800
+MAX_FLAT_BYTES = 64 * 1024 * 1024
 
 
-def load_bin(path: Path) -> bytes:
-    return path.read_bytes()
+@dataclass(frozen=True)
+class Segment:
+    address: int
+    physical: int
+    contents: bytes
+    size: int
+    flags: int
 
 
-def load_elf_segments(path: Path) -> list[tuple[int, bytes]]:
-    """Return [(vaddr, bytes including BSS zero-fill), ...] for PT_LOAD."""
-    data = path.read_bytes()
-    if data[:4] != b"\x7fELF":
-        raise SystemExit(f"not an ELF: {path}")
-    if data[4] != 1:
-        raise SystemExit("only ELF32 supported")
-    e_phoff = struct.unpack_from("<I", data, 28)[0]
-    e_phentsize = struct.unpack_from("<H", data, 42)[0]
-    e_phnum = struct.unpack_from("<H", data, 44)[0]
-    segs: list[tuple[int, bytes]] = []
-    for i in range(e_phnum):
-        off = e_phoff + i * e_phentsize
-        p_type, p_offset, p_vaddr, _p_paddr, p_filesz, p_memsz, _p_flags, _p_align = (
-            struct.unpack_from("<IIIIIIII", data, off)
+def read_elf(path: Path) -> tuple[int, list[Segment]]:
+    blob = path.read_bytes()
+    if len(blob) < 52 or blob[:7] != b"\x7fELF\x01\x01\x01":
+        raise ValueError("expected a little-endian ELF32 image")
+    kind, machine, version, entry, phoff, _, _, ehsize, phsize, count, *_ = struct.unpack_from(
+        "<HHIIIIIHHHHHH", blob, 16
+    )
+    if kind != 2 or machine != 243 or version != 1 or ehsize != 52:
+        raise ValueError("expected an RV32 executable")
+    if phsize != 32 or phoff < ehsize or phoff + phsize * count > len(blob):
+        raise ValueError("invalid ELF program-header table")
+
+    segments = []
+    for n in range(count):
+        kind, offset, address, physical, file_size, size, flags, alignment = struct.unpack_from(
+            "<8I", blob, phoff + n * phsize
         )
-        if p_type != 1:  # PT_LOAD
+        if kind != 1:
             continue
-        chunk = bytearray(data[p_offset : p_offset + p_filesz])
-        if p_memsz > p_filesz:
-            chunk.extend(b"\x00" * (p_memsz - p_filesz))
-        segs.append((p_vaddr, bytes(chunk)))
-    if not segs:
-        raise SystemExit("no PT_LOAD segments")
-    return segs
+        if file_size > size or offset + file_size > len(blob) or address + size > 1 << 32:
+            raise ValueError("invalid PT_LOAD bounds")
+        if alignment > 1 and (alignment & (alignment - 1) or (address - offset) % alignment):
+            raise ValueError("invalid PT_LOAD alignment")
+        if size:
+            segments.append(Segment(address, physical, blob[offset:offset + file_size], size, flags))
+
+    segments.sort(key=lambda segment: segment.address)
+    if not segments:
+        raise ValueError("no nonempty PT_LOAD segments")
+    for left, right in zip(segments, segments[1:]):
+        if left.address + left.size > right.address:
+            raise ValueError("overlapping PT_LOAD segments")
+    return entry, segments
 
 
-def parse_regions(specs: list[str]) -> list[tuple[str, int, int]]:
-    regions = []
-    for spec in specs:
-        parts = spec.split(":")
-        if len(parts) != 3:
-            raise SystemExit(f"bad --region {spec!r}; want name:base:size")
-        name, base_s, size_s = parts
-        regions.append((name, int(base_s, 0), int(size_s, 0)))
-    return regions
+def write_hex(path: Path, blob: bytes, base: int) -> None:
+    blob = bytes(blob) + bytes(-len(blob) % 4)
+    lines = [f"@{base:08x}\n"]
+    lines.extend(f"{word:08x}\n" for (word,) in struct.iter_unpack("<I", blob))
+    path.write_text("".join(lines))
 
 
-def parse_blobs(specs: list[str]) -> list[tuple[int, bytes]]:
-    blobs = []
-    for spec in specs:
-        if "=" not in spec:
-            raise SystemExit(f"bad --blob {spec!r}; want addr=file")
-        addr_s, path_s = spec.split("=", 1)
-        addr = int(addr_s, 0)
-        data = Path(path_s).read_bytes()
-        blobs.append((addr, data))
-    return blobs
+def tcm_images(path: Path, packet: bytes | None = None) -> tuple[bytearray, bytearray]:
+    """Validate ELF segments and return zero-filled RAM images indexed from each bank."""
+    entry, segments = read_elf(path)
+    if entry != RESET_PC:
+        raise ValueError(f"TCM entry point must be {RESET_PC:#010x}")
 
-
-def check_regions(
-    segments: list[tuple[int, bytes]], regions: list[tuple[str, int, int]]
-) -> None:
-    if not regions:
-        return
-    for vaddr, blob in segments:
-        end = vaddr + len(blob)
-        ok = False
-        for name, base, size in regions:
-            if vaddr >= base and end <= base + size:
-                ok = True
-                break
-        if not ok:
-            raise SystemExit(
-                f"segment [{vaddr:#x},{end:#x}) outside declared --region bounds"
-            )
-
-
-def merge_into(
-    mem: dict[int, int], base: int, blob: bytes, regions: list[tuple[str, int, int]]
-) -> None:
-    end = base + len(blob)
-    if regions:
-        ok = any(base >= b and end <= b + s for _, b, s in regions)
-        if not ok:
-            raise SystemExit(f"blob [{base:#x},{end:#x}) outside --region bounds")
-    for i, b in enumerate(blob):
-        mem[base + i] = b
-
-
-def segments_to_mem(segments: list[tuple[int, bytes]]) -> dict[int, int]:
-    mem: dict[int, int] = {}
-    for vaddr, blob in segments:
-        for i, b in enumerate(blob):
-            mem[vaddr + i] = b
-    return mem
-
-
-def write_hex_from_mem(path: Path, mem: dict[int, int]) -> int:
-    """Sparse word-oriented LE hex: one @addr block per contiguous run."""
-    if not mem:
-        path.write_text("")
-        return 0
-    addrs = sorted(mem)
-    lines: list[str] = []
-    run_start = None
-    run_bytes = bytearray()
-
-    def flush() -> None:
-        nonlocal run_start, run_bytes
-        if run_start is None:
-            return
-        # pad to word
-        while len(run_bytes) % 4:
-            run_bytes.append(0)
-        lines.append(f"@{run_start:08x}")
-        for i in range(0, len(run_bytes), 4):
-            word = struct.unpack_from("<I", run_bytes, i)[0]
-            lines.append(f"{word:08x}")
-        run_start = None
-        run_bytes = bytearray()
-
-    prev = None
-    for a in addrs:
-        if run_start is None:
-            run_start = a
-            run_bytes.append(mem[a])
-        elif prev is not None and a == prev + 1:
-            run_bytes.append(mem[a])
+    itcm, dtcm = bytearray(ITCM_BYTES), bytearray(DTCM_BYTES)
+    entry_loaded = False
+    for segment in segments:
+        start, end = segment.address, segment.address + segment.size
+        if segment.physical != start:
+            raise ValueError(f"PT_LOAD at {start:#x} has different physical and virtual addresses")
+        if RESET_PC <= start and end <= RESET_PC + ITCM_BYTES:
+            if segment.flags != 5:
+                raise ValueError("ITCM PT_LOAD must be read-execute")
+            if start <= entry and entry + 4 <= start + len(segment.contents):
+                entry_loaded = True
+            bank, offset = itcm, start - RESET_PC
+        elif DTCM_BASE <= start and end <= PACKET_BASE:
+            if segment.flags not in (4, 6):
+                raise ValueError("DTCM PT_LOAD must be read-only or read-write")
+            bank, offset = dtcm, start - DTCM_BASE
         else:
-            flush()
-            run_start = a
-            run_bytes.append(mem[a])
-        prev = a
-    flush()
-    path.write_text("\n".join(lines) + "\n")
-    return len(addrs)
+            raise ValueError(f"PT_LOAD [{start:#x}, {end:#x}) falls outside linkable TCM")
+        bank[offset:offset + len(segment.contents)] = segment.contents
+
+    if not entry_loaded:
+        raise ValueError("no file-backed instruction at the TCM entry point")
+    if packet is not None:
+        if len(packet) != PACKET_BYTES:
+            raise ValueError(f"ordinary-load baseline expects a {PACKET_BYTES}-byte frame")
+        offset = PACKET_BASE - DTCM_BASE
+        dtcm[offset:offset + len(packet)] = packet
+    return itcm, dtcm
 
 
-def write_region_hex(
-    out_dir: Path, stem: str, mem: dict[int, int], regions: list[tuple[str, int, int]]
-) -> None:
-    for name, base, size in regions:
-        sub = {a: mem[a] for a in mem if base <= a < base + size}
-        write_hex_from_mem(out_dir / f"{stem}_{name}.hex", sub)
+def load_elf_text(path: Path) -> tuple[int, bytes]:
+    """Keep the flat bus-addressed format used by the legacy simulation tools."""
+    _, segments = read_elf(path)
+    start = segments[0].address
+    end = segments[-1].address + segments[-1].size
+    if end - start > MAX_FLAT_BYTES:
+        raise ValueError("ELF span is too large for a flat image")
+    image = bytearray(end - start)
+    for segment in segments:
+        offset = segment.address - start
+        image[offset:offset + len(segment.contents)] = segment.contents
+    return start, bytes(image)
 
 
-def build_rx_blob(frames_bin: bytes) -> bytes:
-    """u32 LE count + frames.bin contents."""
-    data = frames_bin
-    count = 0
-    i = 0
-    while i + 2 <= len(data):
-        ln = data[i] | (data[i + 1] << 8)
-        i += 2 + ln
-        count += 1
-    return struct.pack("<I", count) + data
-
-
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("input")
-    ap.add_argument("-o", "--output", required=True)
-    ap.add_argument("--base", default=None, help="override base for .bin inputs")
-    ap.add_argument(
-        "--region",
-        action="append",
-        default=[],
-        help="name:base:size (repeatable); reject out-of-range bytes",
-    )
-    ap.add_argument(
-        "--split",
-        action="store_true",
-        help="also write <stem>_<region>.hex per --region",
-    )
-    ap.add_argument(
-        "--blob",
-        action="append",
-        default=[],
-        help="addr=file to merge (raw bytes). Use rx_frames helpers via Makefile.",
-    )
-    ap.add_argument(
-        "--frames",
-        type=Path,
-        help="frames.bin; merges u32 count + contents at --rx-addr",
-    )
-    ap.add_argument(
-        "--rx-addr",
-        default="0xaaaad000",
-        help="byte address for --frames (default cache .rx_frames)",
-    )
-    args = ap.parse_args()
-
-    regions = parse_regions(args.region)
-    inp = Path(args.input)
-    if inp.suffix == ".bin":
-        base = int(args.base, 0) if args.base else RESET_PC
-        segments = [(base, load_bin(inp))]
-    else:
-        segments = load_elf_segments(inp)
-
-    check_regions(segments, regions)
-    mem = segments_to_mem(segments)
-
-    for addr, blob in parse_blobs(args.blob):
-        merge_into(mem, addr, blob, regions)
-
-    if args.frames:
-        rx = build_rx_blob(args.frames.read_bytes())
-        merge_into(mem, int(args.rx_addr, 0), rx, regions)
-
-    out = Path(args.output)
-    nbytes = write_hex_from_mem(out, mem)
-    print(f"wrote {nbytes} bytes sparse -> {out}")
-
-    if args.split:
-        if not regions:
-            raise SystemExit("--split requires --region")
-        write_region_hex(out.parent, out.stem, mem, regions)
-        print(f"split {len(regions)} region hex files next to {out}")
-    return 0
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("input", type=Path)
+    parser.add_argument("-o", "--output", type=Path, help="flat image with byte-addressed @ directive")
+    parser.add_argument("--base", type=lambda value: int(value, 0))
+    parser.add_argument("--itcm", type=Path, help="ITCM readmemh image with word indices starting at zero")
+    parser.add_argument("--dtcm", type=Path, help="DTCM readmemh image with word indices starting at zero")
+    parser.add_argument("--packet", type=Path, help="overlay a runtime fixture in DTCM")
+    args = parser.parse_args()
+    try:
+        if args.itcm or args.dtcm:
+            if not (args.itcm and args.dtcm) or args.output or args.base is not None:
+                parser.error("use both --itcm and --dtcm without --output or --base")
+            inputs = {args.input.resolve()}
+            if args.packet:
+                inputs.add(args.packet.resolve())
+            outputs = {args.itcm.resolve(), args.dtcm.resolve()}
+            if len(outputs) != 2 or inputs & outputs:
+                parser.error("TCM output paths must be distinct from each other and the inputs")
+            packet = args.packet.read_bytes() if args.packet else None
+            itcm, dtcm = tcm_images(args.input, packet)
+            write_hex(args.itcm, itcm, 0)
+            write_hex(args.dtcm, dtcm, 0)
+        elif args.output and not args.packet:
+            if args.input.suffix == ".bin":
+                base, image = RESET_PC, args.input.read_bytes()
+            else:
+                base, image = load_elf_text(args.input)
+            if args.base is not None:
+                base = args.base
+            if not 0 <= base < 1 << 32 or base + len(image) > 1 << 32 or base % 4:
+                raise ValueError("flat image requires a word-aligned 32-bit address range")
+            write_hex(args.output, image, base)
+        else:
+            parser.error("choose --output or both --itcm and --dtcm")
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

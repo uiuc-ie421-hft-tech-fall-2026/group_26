@@ -36,10 +36,10 @@ module pkt_axis_feeder #(
     logic do_pop, do_push;
 
     assign do_pop  = pkt_pop && valid_q[rd_idx];
-    assign do_push = s_axis_tvalid && s_axis_tready && s_axis_tlast;
+    assign do_push = s_axis_tvalid && s_axis_tready && s_axis_tlast && wr_ptr < 16'(MAX_LEN);
 
     // Accept beats while not full, or while mid-fill of the current write slot.
-    assign s_axis_tready = filling ? 1'b1 : (count < DEPTH);
+    assign s_axis_tready = !rst && (filling || count < DEPTH);
 
     assign pkt_valid = valid_q[rd_idx];
     assign pkt_len   = len_q[rd_idx];
@@ -62,16 +62,20 @@ module pkt_axis_feeder #(
             end
 
             if (s_axis_tvalid && s_axis_tready) begin
-                mem[wr_idx][wr_ptr] <= s_axis_tdata;
-                filling <= 1'b1;
+                if (wr_ptr < 16'(MAX_LEN))
+                    mem[wr_idx][wr_ptr] <= s_axis_tdata;
                 if (s_axis_tlast) begin
-                    len_q[wr_idx]   <= wr_ptr + 16'd1;
-                    valid_q[wr_idx] <= 1'b1;
-                    filling <= 1'b0;
-                    wr_ptr  <= '0;
-                    wr_idx  <= (wr_idx == IDX_W'(DEPTH - 1)) ? '0 : (wr_idx + 1'b1);
+                    if (do_push) begin
+                        len_q[wr_idx] <= wr_ptr + 16'd1;
+                        valid_q[wr_idx] <= 1'b1;
+                        wr_idx <= (wr_idx == IDX_W'(DEPTH - 1)) ? '0 : (wr_idx + 1'b1);
+                    end
+                    wr_ptr <= 0;
+                    filling <= 0;
                 end else begin
-                    wr_ptr <= wr_ptr + 16'd1;
+                    if (wr_ptr < 16'(MAX_LEN))
+                        wr_ptr <= wr_ptr + 16'd1;
+                    filling <= 1;
                 end
             end
 
@@ -83,18 +87,18 @@ module pkt_axis_feeder #(
         end
     end
 
-    function automatic logic [7:0] byte_at(input logic [15:0] addr);
-        if (valid_q[rd_idx] && addr < len_q[rd_idx] && addr < MAX_LEN[15:0])
+    function automatic logic [7:0] byte_at(input logic [16:0] addr);
+        if (valid_q[rd_idx] && addr < {1'b0, len_q[rd_idx]} && addr < 17'(MAX_LEN))
             return mem[rd_idx][addr];
         return 8'h00;
     endfunction
 
     always_comb begin
         pkt_rdata = {
-            byte_at(pkt_addr + 16'd3),
-            byte_at(pkt_addr + 16'd2),
-            byte_at(pkt_addr + 16'd1),
-            byte_at(pkt_addr)
+            byte_at({1'b0, pkt_addr} + 17'd3),
+            byte_at({1'b0, pkt_addr} + 17'd2),
+            byte_at({1'b0, pkt_addr} + 17'd1),
+            byte_at({1'b0, pkt_addr})
         };
         dbg_byte = (dbg_addr < MAX_LEN[15:0]) ? mem[rd_idx][dbg_addr] : 8'h00;
     end

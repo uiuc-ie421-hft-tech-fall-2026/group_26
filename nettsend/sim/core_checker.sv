@@ -10,7 +10,7 @@ module core_checker #(
     input rv32i_types::core_events_t events
 );
     logic [63:0] expected_cycles, expected_instret, expected_order;
-    logic [63:0] memory_ids[$], packet_ids[$], pop_ids[$];
+    logic [63:0] memory_ids[$], packet_ids[$], pop_ids[$], enqueue_ids[$];
     logic [63:0] popped;
     int fd;
     string path;
@@ -29,21 +29,22 @@ module core_checker #(
             expected_instret = INSTRET_RESET_VALUE;
             expected_order = 0;
             memory_ids.delete(); packet_ids.delete(); pop_ids.delete();
-            assert (!trace.valid && !events.mem_complete && !events.pkt_pop && !events.csr_sample)
+            enqueue_ids.delete();
+            assert (!trace.valid && !events.mem_complete && !events.pkt_pop && !events.csr_sample && !events.ticket_enqueue)
                 else $fatal(1, "event escaped reset");
         end else begin
             assert (cycle_count == expected_cycles && instret_count == expected_instret)
                 else $fatal(1, "counter differs from independently counted clock/retirement events");
             if (halted) begin
-                assert (!trace.valid && !events.mem_complete && !events.pkt_pop && !events.csr_sample)
+                assert (!trace.valid && !events.mem_complete && !events.pkt_pop && !events.csr_sample && !events.ticket_enqueue)
                     else $fatal(1, "effect after halt");
-                assert (memory_ids.size() == 0 && packet_ids.size() == 0 && pop_ids.size() == 0)
+                assert (memory_ids.size() == 0 && packet_ids.size() == 0 && pop_ids.size() == 0 && enqueue_ids.size() == 0)
                     else $fatal(1, "side effect had no retirement");
             end
             if (events.mem_complete) memory_ids.push_back(events.mem_order);
             if (events.pkt_read) packet_ids.push_back(events.pkt_order);
             if (events.pkt_pop) pop_ids.push_back(events.pkt_order);
-            assert (!events.ticket_enqueue && !trace.ticket_enqueue) else $fatal(1, "unimplemented SEND event");
+            if (events.ticket_enqueue) enqueue_ids.push_back(events.pkt_order);
             if (events.csr_sample) begin
                 // CSR is serialized: every older instruction has retired.
                 assert (events.csr_order == expected_order)
@@ -67,6 +68,11 @@ module core_checker #(
                     assert (pop_ids.size() != 0) else $fatal(1, "fabricated packet release");
                     popped = pop_ids.pop_front();
                     assert (popped == trace.order) else $fatal(1, "packet release identity mismatch");
+                end
+                if (trace.ticket_enqueue) begin
+                    assert (enqueue_ids.size() != 0) else $fatal(1, "fabricated ticket enqueue");
+                    popped = enqueue_ids.pop_front();
+                    assert (popped == trace.order) else $fatal(1, "ticket enqueue identity mismatch");
                 end
                 expected_order = expected_order + 1;
                 expected_instret = expected_instret + 1;
