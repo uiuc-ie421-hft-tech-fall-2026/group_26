@@ -55,4 +55,4 @@ The pass condition is best bid `10000`, exit status `0`, positive counters, and 
 | `0x14` | `EXIT_STATUS` | Return value from the firmware. |
 | `0x18` | `ELAPSED` | Kernel clocks from start to completion, including startup and result reporting. |
 
-The demo uses the older pipeline with 16 KiB instruction RAM, 32 KiB data RAM, and a preloaded packet. For a hardware speedup comparison, use the same firmware workload, memory interface, clock, and measurement boundaries for the second run.
+The demo uses the older pipeline with 16 KiB instruction RAM, 32 KiB data RAM, and a preloaded packet. Its handler counter covers a software parse and book update. For a direct comparison with full NettSend, build the [matched `legacy` and `custom` U55C images](../nettsend/fpga/u55c/README.md#compare-performance). The `legacy` image reuses this historical RTL and runs the shared Ethernet-to-ticket workload in software.

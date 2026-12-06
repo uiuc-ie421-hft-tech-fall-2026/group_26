@@ -13,6 +13,7 @@ sw/tick_tcm_*.hex
 sw/tick_pkt_tcm_*.hex
 sw/tick_tcm.map.txt
 sw/*.dis
+/fpga/u55c/build/
 
 # Verilator build dirs and sim traces
 sim/obj/
