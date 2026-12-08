@@ -465,3 +465,4 @@ clean:
 		$(RX_SYSTEM_DIR) $(TX_TEST_DIR) $(TX_SERIAL_TEST_DIR) $(REPLAY_DIR)
 
 include fpga/u55c/build.mk
+include fpga/nettsend-cmac/build.mk

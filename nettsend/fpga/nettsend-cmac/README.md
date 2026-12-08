@@ -1,0 +1,92 @@
+# NettSend on the U55C 100 GbE port
+
+The first milestone is two valid NettSend order tickets returned over a physical 100 GbE link between the U55C on `hft01` and the cabled Mellanox port on `hft05`. Use the same two-order fixture as the [PCIe replay benchmark](../u55c/README.md). PCIe still loads the `.xclbin` and reads status. The feed frames and returned tickets travel over Ethernet.
+
+```text
+hft05 NIC <-> QSFP28 <-> AMD VNx CMAC <-> 512-bit AXI4-Stream <-> NettSend RX, CPU and TX
+                                                               ^
+                                                        hft01 XRT / PCIe
+```
+
+VNx supplies the CMAC, GT wiring, FCS handling and crossings between the Ethernet clock and the application clock. NettSend processes raw frames directly and reuses the custom-instruction firmware. The first link binds both kernels' application clocks to the shell's fixed 100 MHz clock, ID 2. This is a paced functional demo on a 100 GbE link. The 512-bit stream at 100 MHz can carry at most 51.2 Gb/s before application stalls, and the initial wrapper registers TX beats. Sustained packet rate and loss need their own measurement. [AMD VNx Ethernet kernel](https://github.com/Xilinx/xup_vitis_network_example/tree/master/Ethernet) · [Vitis clock options](https://docs.amd.com/r/2025.1-English/ug1702-vitis-accelerated-reference/clock-Options)
+
+## 1. Verify the AMD CMAC on EWS
+
+Run this from the `NettSend-u55c` checkout containing this folder. AMD lists the same `xilinx_u55c_gen3x16_xdma_3_202210_1` platform. Its VNx README lists tool combinations through Vitis 2022.2, so first check XO packaging on EWS 2025.1. Vivado needs an UltraScale+ Integrated 100G Ethernet Subsystem license to build the image. [VNx tools and platforms](https://github.com/Xilinx/xup_vitis_network_example#support)
+
+```bash
+cd "$HOME/NettSend-u55c"
+module load xilinx/2025.1
+source /software/xilinx-2025.1/2025.1/Vitis/settings64.sh
+export XILINX_VIVADO=/software/xilinx-2025.1/2025.1/Vivado
+export PLATFORM_REPO_PATHS="$HOME/fpga_platforms/opt/xilinx/platforms"
+platform_id=xilinx_u55c_gen3x16_xdma_3_202210_1
+export U55C_PLATFORM="$PLATFORM_REPO_PATHS/$platform_id/$platform_id.xpfm"
+test -f "$U55C_PLATFORM"
+export VNX_DIR="$HOME/xup_vitis_network_example"
+git clone --recurse-submodules https://github.com/Xilinx/xup_vitis_network_example.git "$VNX_DIR"
+git -C "$VNX_DIR" rev-parse HEAD
+```
+
+Reuse the existing VNx clone if you already have one. Save the VNx commit printed above with the build logs. Set the port for the test you intend to cable. The card's bracket label **QSFP 1** maps to VNx interface `0`, and **QSFP 2** maps to interface `1`. Confirm that label, the `hft05` interface name, and whether the peer uses RS-FEC with the lab. [U55C port mapping](https://docs.amd.com/r/en-US/ds978-u55c/Network-Interfaces)
+
+```bash
+read -r -p 'VNx interface (0 or 1): ' CMAC_PORT
+export CMAC_PORT
+set -o pipefail
+make -C "$VNX_DIR/Ethernet" all DEVICE="$U55C_PLATFORM" INTERFACE="$CMAC_PORT" \
+  2>&1 | tee "$HOME/vnx-cmac-${CMAC_PORT}-xo.log"
+```
+
+This packages the vendor CMAC `.xo`. To validate the link independently of NettSend, build or obtain AMD's `basic` reference image for that same port. The stock build command is below. If its shell build hits the same encrypted clock adapter error seen in the PCIe build, inspect its `v++` log before retrying. The NettSend link target below has the tested adapter selection check built in.
+
+```bash
+make -C "$VNX_DIR" all DEVICE="$U55C_PLATFORM" INTERFACE="$CMAC_PORT" DESIGN=basic \
+  2>&1 | tee "$HOME/vnx-basic-${CMAC_PORT}.log"
+```
+
+The output is `basic.intf<port>.<platform>/vnx_basic_if<port>.xclbin` under VNx. On the lab hosts, use AMD's `test_link` to confirm RX alignment and the VNx `ping_fpga` example to verify bidirectional traffic before combining it with NettSend. [VNx reference host examples](https://github.com/Xilinx/xup_vitis_network_example/tree/master/xrt_host_api/examples)
+
+## 2. Package NettSend and link both kernels on EWS
+
+Use the U55C MAC assigned to this link as `CMAC_SOURCE_MAC`. Use the physical `hft05` NIC's MAC as `CMAC_PEER_MAC` (`cat /sys/class/net/<interface>/address` on `hft05`). The build puts these in the TX packet headers. If the cable moves to a different QSFP port, rebuild the link with that port's VNx XO. If either MAC changes, rerun XO packaging and link.
+
+Use the two custom `nettsend_itcm.mem` and `nettsend_dtcm.mem` files already used by the `custom` PCIe build. They belong in `nettsend/fpga/u55c/build/custom/`. If you have a RISC-V Clang toolchain on the build host, `make -C nettsend cmac-images` regenerates them.
+
+```bash
+export U55C_IP_REPO="$HOME/NettSend-u55c/baseline_core/build/clock-ip-retry.AC4hf9/iprepo"
+read -r -p 'U55C source MAC: ' CMAC_SOURCE_MAC
+read -r -p 'hft05 peer NIC MAC: ' CMAC_PEER_MAC
+make -C nettsend cmac-xo CMAC_SOURCE_MAC="$CMAC_SOURCE_MAC" CMAC_PEER_MAC="$CMAC_PEER_MAC" &&
+make -C nettsend cmac-xclbin VNX_DIR="$VNX_DIR" CMAC_PORT="$CMAC_PORT" \
+  U55C_PLATFORM="$U55C_PLATFORM" U55C_IP_REPO="$U55C_IP_REPO"
+```
+
+Use your successful baseline run's `iprepo` if its path differs. The link script checks the generated clock adapter against that alternate IP before resuming synthesis. It connects `cmac_<port>.M_AXIS` to NettSend RX and NettSend TX to `cmac_<port>.S_AXIS`. The AMD post-link Tcl connects the pins and reference clocks to the shell. Each run prints a new `nettsend/fpga/nettsend-cmac/build/link.*` directory with `ip-selection.log`, `ews-link.log`, and the final `nettsend_cmac.xclbin` on success. Keep the routed timing summary and verify setup and hold slack at the actual clocks before using the image. [AMD GT attachment script](https://github.com/Xilinx/xup_vitis_network_example/blob/master/Ethernet/post_sys_link.tcl)
+
+## 3. Run the two-ticket wire test
+
+On `hft01`, with the card reserved and the `.xclbin` copied over, use the user-function PCI BDF from `xbutil examine`. Load the XRT environment used for the other U55C tests. The fourth argument is `rs` or `off` to match the peer. On `hft05`, `ethtool <interface>` and `ethtool --show-fec <interface>` show the assigned NIC's link and FEC information.
+
+```bash
+make -C nettsend cmac-host
+nettsend/fpga/nettsend-cmac/build/run_cmac "$DEVICE_BDF" "$CMAC_XCLBIN" "$CMAC_PORT" "$CMAC_FEC"
+```
+
+After the host prints `NettSend armed`, run the peer tool within 90 seconds on `hft05` from a copy of the same checkout. The peer tool uses the selected Ethernet interface directly and requires permission to open a raw socket.
+
+```bash
+python3 nettsend/fpga/nettsend-cmac/wire_replay.py "$PEER_IF" "$CMAC_SOURCE_MAC"
+```
+
+The peer sends one order frame, validates both returned tickets including their checksums and sequence numbers, then sends the feed end marker. Successful FPGA output reports `RX frames forwarded=2 TX frames accepted by CMAC=2 firmware exit=0`. The demo assumes an isolated lab link and uses the current feed settings `192.0.2.10:16000 → 239.1.2.3:17000`, session `NETTSEND01`, and the toy order fixture. The peer tool captures raw Ethernet, so it can verify the reply to `192.0.2.2:18001` without configuring that IP on the peer.
+
+The FPGA result measures first-ticket cycles from RX start as seen by the NettSend wrapper to the first TX beat accepted by VNx. Cable time, peer NIC time and the CMAC crossings outside that interval require separate measurement. Use the matched `legacy` and `custom` PCIe replay builds for the baseline speedup. The wire demo establishes live NettSend RX and TX on the U55C.
+
+## Local regression test
+
+```bash
+make -C nettsend cmac-test
+```
+
+The test builds the existing firmware, verifies the wrapper's AXI-Lite control, drops a frame straddling the arm event, replays the shared order fixture, and compares the two complete TX frames against the same packet oracle used for PCIe replay. It tests 512-bit beat boundaries and confirms TX works with a sink that asserts ready only after seeing valid. The local test passed in Verilator. Vivado IP packaging, Vitis implementation and timing, and the physical link still require verification on the lab systems.
