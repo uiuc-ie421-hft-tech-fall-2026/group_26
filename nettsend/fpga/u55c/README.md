@@ -1,5 +1,7 @@
 # NettSend U55C kernel
 
+For the live legacy-versus-custom benchmark, follow the [PCIe replay demo README](README.demo.md). It covers image verification, transfer, the on-card test, and what to show in the demo.
+
 `nettsend_u55c_kernel` provides a shared replay interface in the U55C XDMA shell. The XRT host stages complete Ethernet frames over PCIe. The kernel replays them at one 16-byte beat per clock while RX accepts data, then captures complete Ethernet tickets at TX. Physical Ethernet requires a MAC-connected platform.
 
 The replay uses the same lab feed as the [system simulation](../../sim/tb_rx_system.sv). It accepts IPv4 packets from `192.0.2.10:16000` to `239.1.2.3:17000` for session `NETTSEND01` and enables ALPHA (locate 12) and BETA (locate 500). A write to the sequence registers before start changes the default starting sequence.
