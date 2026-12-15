@@ -1,14 +1,14 @@
 # NettSend on the U55C 100 GbE port
 
-The first milestone is two valid NettSend order tickets returned over a physical 100 GbE link between the U55C on `hft01` and the cabled Mellanox port on `hft05`. Use the same two-order fixture as the [PCIe replay benchmark](../u55c/README.md). PCIe still loads the `.xclbin` and reads status. The feed frames and returned tickets travel over Ethernet.
+The first milestone is two valid NettSend order tickets returned over a physical 100 GbE link between the U55C and the Mellanox ConnectX-4 in `hft05`. Both devices are in the same server. For a direct test, cable the NIC port to the selected U55C QSFP port. Use the same two-order fixture as the [PCIe replay benchmark](../u55c/README.md). PCIe loads the `.xclbin` and reads status. The feed frames and returned tickets travel over the physical link.
 
 ```text
-hft05 NIC <-> QSFP28 <-> AMD VNx CMAC <-> 512-bit AXI4-Stream <-> NettSend RX, CPU and TX
-                                                               ^
-                                                        hft01 XRT / PCIe
+hft05 ConnectX-4 <-> QSFP cable <-> U55C VNx CMAC <-> 512-bit streams <-> NettSend RX, CPU and TX
+                                                                        ^
+                                                                hft05 XRT / PCIe
 ```
 
-VNx supplies the CMAC, GT wiring, FCS handling and crossings between the Ethernet clock and the application clock. NettSend processes raw frames directly and reuses the custom-instruction firmware. The first link binds both kernels' application clocks to the shell's fixed 100 MHz clock, ID 2. This is a paced functional demo on a 100 GbE link. The 512-bit stream at 100 MHz can carry at most 51.2 Gb/s before application stalls, and the initial wrapper registers TX beats. Sustained packet rate and loss need their own measurement. [AMD VNx Ethernet kernel](https://github.com/Xilinx/xup_vitis_network_example/tree/master/Ethernet) · [Vitis clock options](https://docs.amd.com/r/2025.1-English/ug1702-vitis-accelerated-reference/clock-Options)
+VNx supplies the CMAC, GT wiring, FCS handling and crossings between the Ethernet clock and its application clock. NettSend processes raw frames directly and reuses the custom-instruction firmware. NettSend's application clock uses the shell's fixed 100 MHz clock, ID 2. VNx uses its default clock flow, including the free-running GT clock wired by AMD's Tcl hook. Vitis can insert AXI4-Stream clock converters between the kernels when their application clocks differ. Check the generated block design for those crossings. This is a paced functional demo on a 100 GbE link. NettSend's 512-bit stream at 100 MHz can carry at most 51.2 Gb/s before application stalls, and the wrapper registers TX beats. Sustained packet rate and loss need their own measurement. [AMD VNx Ethernet kernel](https://github.com/Xilinx/xup_vitis_network_example/tree/master/Ethernet) · [Vitis clock options](https://docs.amd.com/r/2025.1-English/ug1702-vitis-accelerated-reference/clock-Options)
 
 ## 1. Verify the AMD CMAC on EWS
 
@@ -66,14 +66,21 @@ Use your successful baseline run's `iprepo` if its path differs. The link script
 
 ## 3. Run the two-ticket wire test
 
-On `hft01`, with the card reserved and the `.xclbin` copied over, use the user-function PCI BDF from `xbutil examine`. Load the XRT environment used for the other U55C tests. The fourth argument is `rs` or `off` to match the peer. On `hft05`, `ethtool <interface>` and `ethtool --show-fec <interface>` show the assigned NIC's link and FEC information.
+Run both test programs on `hft05` in separate terminals. The lab inventory lists the Mellanox NIC at `04:00.0` and the two Xilinx PCI functions at `83:00.0` and `83:00.1`. To identify the Linux NIC interface and the FPGA user-function BDF, run:
+
+```bash
+ls /sys/bus/pci/devices/0000:04:00.0/net/
+xbutil examine
+```
+
+Confirm which NIC interface and U55C QSFP port the cable connects. `ethtool <interface>` and `ethtool --show-fec <interface>` show the NIC's link and FEC settings. With the card reserved and the `.xclbin` copied to `hft05`, load the XRT environment used for the other U55C tests. Set `DEVICE_BDF` to the user-function BDF reported by XRT and `CMAC_FEC` to `rs` or `off` to match the NIC.
 
 ```bash
 make -C nettsend cmac-host
 nettsend/fpga/nettsend-cmac/build/run_cmac "$DEVICE_BDF" "$CMAC_XCLBIN" "$CMAC_PORT" "$CMAC_FEC"
 ```
 
-After the host prints `NettSend armed`, run the peer tool within 90 seconds on `hft05` from a copy of the same checkout. The peer tool uses the selected Ethernet interface directly and requires permission to open a raw socket.
+After the host prints `NettSend armed`, run the peer tool within 90 seconds in the second `hft05` terminal. The peer tool uses the cabled Mellanox interface directly and requires permission to open a raw socket.
 
 ```bash
 python3 nettsend/fpga/nettsend-cmac/wire_replay.py "$PEER_IF" "$CMAC_SOURCE_MAC"
@@ -89,4 +96,4 @@ The FPGA result measures first-ticket cycles from RX start as seen by the NettSe
 make -C nettsend cmac-test
 ```
 
-The test builds the existing firmware, verifies the wrapper's AXI-Lite control, drops a frame straddling the arm event, replays the shared order fixture, and compares the two complete TX frames against the same packet oracle used for PCIe replay. It tests 512-bit beat boundaries and confirms TX works with a sink that asserts ready only after seeing valid. The local test passed in Verilator. Vivado IP packaging, Vitis implementation and timing, and the physical link still require verification on the lab systems.
+The test builds the existing firmware, verifies the wrapper's AXI-Lite control, drops a frame straddling the arm event, replays the shared order fixture, and compares the two complete TX frames against the same packet oracle used for PCIe replay. It rejects a reset request arriving with the first order beat and preserves the frame. It tests 512-bit beat boundaries and confirms TX works with a sink that asserts ready only after seeing valid. The local test passed in Verilator. Check final Vitis implementation, timing, and the physical link on the lab systems.

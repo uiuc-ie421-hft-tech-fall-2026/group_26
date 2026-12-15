@@ -48,8 +48,10 @@ param=compiler.userPostSysLinkOverlayTcl=$hook
 EOF
 
 link() {
+    # VNx's Tcl hook connects its GT free-running clock. Keep CMAC on the
+    # default clock flow because Vitis rejects partial overrides on a CU.
     "${VPP:-v++}" --link --target hw --platform "$platform" --config connectivity.ini \
-        --clock.id="$clock_id:nettsend_cmac_kernel_1.ap_clk,cmac_$port.ap_clk" \
+        --clock.id="$clock_id:nettsend_cmac_kernel_1.ap_clk" \
         --output nettsend_cmac.xclbin "$@" "$nettsend_xo" "$cmac_xo"
 }
 

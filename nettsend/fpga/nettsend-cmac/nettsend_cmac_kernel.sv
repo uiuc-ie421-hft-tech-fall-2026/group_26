@@ -202,7 +202,9 @@ module nettsend_cmac_kernel (
 
     // Drain complete wire frames while disarmed. Never switch a frame between
     // the drain and datapath if firmware arms or faults during that frame.
-    assign forward_rx = frame_open ? frame_forward : running && armed && !halted && !finished && !soft_reset;
+    // An arriving frame takes priority over a reset write: forwarding raises
+    // rx_busy, which rejects the reset without feeding back into forwarding.
+    assign forward_rx = frame_open ? frame_forward : running && armed && !halted && !finished;
     assign s_axis_rx_tready = ap_rst_n && (!forward_rx || rx_ready);
     assign rx_take = s_axis_rx_tvalid && s_axis_rx_tready;
 

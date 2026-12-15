@@ -19,7 +19,8 @@ module tb_nettsend_cmac;
         .s_axi_control_bready(1'b1), .s_axi_control_rready(1'b1), .*
     );
 
-    task automatic write_reg(input logic [15:0] address, input logic [31:0] value);
+    task automatic write_reg(input logic [15:0] address, input logic [31:0] value,
+                             input logic [1:0] expected_response = 2'b00);
         @(negedge ap_clk);
         s_axi_control_wdata = value;
         s_axi_control_wvalid = 1;
@@ -32,7 +33,9 @@ module tb_nettsend_cmac;
         @(negedge ap_clk);
         s_axi_control_awvalid = 0;
         do @(posedge ap_clk); while (!s_axi_control_bvalid);
-        if (s_axi_control_bresp) $fatal(1, "CMAC control write failed at %h", address);
+        if (s_axi_control_bresp != expected_response)
+            $fatal(1, "CMAC write at %h got response %b, expected %b",
+                   address, s_axi_control_bresp, expected_response);
     endtask
 
     task automatic read_reg(input logic [15:0] address, output logic [31:0] value);
@@ -123,7 +126,17 @@ module tb_nettsend_cmac;
             if (value[5:4] != 0) $fatal(1, "bring-up fault: %h", value);
         end while (value[1:0] != 2'b11);
         rx_beat('0, '1, 1); // The rest of the disarmed frame must also be discarded.
-        send_frame("orders.bin");
+        // The first order beat and the pending reset write reach the control
+        // logic on the same cycle. The reset must be rejected and RX preserved.
+        fork
+            begin
+                write_reg(16'h00, 2, 2'b10);
+            end
+            begin
+                wait (dut.write_pending);
+                send_frame("orders.bin");
+            end
+        join
         wait (tickets == 2);
         send_frame("end.bin");
         do begin
