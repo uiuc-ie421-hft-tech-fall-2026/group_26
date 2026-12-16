@@ -128,6 +128,7 @@ import nettsend_v1_pkg::*;
     logic [31:0] mem_read_data, metadata_data;
     logic packet_ex, packet_wait, packet_start, packet_consume, packet_done;
     logic [31:0] packet_data, packet_offset;
+    logic [31:0] forwarded_rs1, forwarded_rs2;
     logic packet_stale;
     pkt_width_t packet_width;
     pkt_fault_t packet_fault;
@@ -710,7 +711,6 @@ import nettsend_v1_pkg::*;
     // ------------------------------------------------------------------
     // Execute + forwarding
     // ------------------------------------------------------------------
-    logic [31:0] forwarded_rs1, forwarded_rs2;
     logic [31:0] forwarded_rs1_held, forwarded_rs2_held;
     logic [31:0] alu_in1, alu_in2, alu_out, cmp_result;
     logic cmp_en;
