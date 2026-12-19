@@ -54,7 +54,7 @@ Use the U55C MAC assigned to this link as `CMAC_SOURCE_MAC`. Use the physical `h
 Use the two custom `nettsend_itcm.mem` and `nettsend_dtcm.mem` files already used by the `custom` PCIe build. They belong in `nettsend/fpga/u55c/build/custom/`. If you have a RISC-V Clang toolchain on the build host, `make -C nettsend cmac-images` regenerates them.
 
 ```bash
-export U55C_IP_REPO="$HOME/NettSend-u55c/baseline_core/build/clock-ip-retry.AC4hf9/iprepo"
+export U55C_IP_REPO="$HOME/u55c-iprepo"
 read -r -p 'U55C source MAC: ' CMAC_SOURCE_MAC
 read -r -p 'hft05 peer NIC MAC: ' CMAC_PEER_MAC
 make -C nettsend cmac-xo CMAC_SOURCE_MAC="$CMAC_SOURCE_MAC" CMAC_PEER_MAC="$CMAC_PEER_MAC" &&

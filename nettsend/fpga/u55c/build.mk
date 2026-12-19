@@ -9,7 +9,7 @@ U55C_DIR := fpga/u55c
 U55C_BUILD := $(abspath $(U55C_DIR)/build/$(U55C_MODE))
 U55C_KERNEL := nettsend_u55c_kernel
 ifeq ($(U55C_MODE),legacy)
-U55C_LEGACY := ../baseline_core/rtl
+U55C_LEGACY := $(U55C_DIR)/legacy/rtl
 U55C_DATAPATH := rtl/pkg/nettsend_v1_pkg.sv $(U55C_LEGACY)/pkg/types.sv \
 	$(U55C_LEGACY)/regfile.sv $(U55C_LEGACY)/cpu_pipeline.sv rtl/memory/tcm_bank.sv \
 	rtl/network/tx_pkg.sv rtl/network/tx_stream_adapter.sv $(U55C_DIR)/legacy/replay_datapath.sv

@@ -8,7 +8,7 @@ The replay uses the same lab feed as the [system simulation](../../sim/tb_rx_sys
 
 | Build mode | Datapath |
 | --- | --- |
-| `legacy` | Historical RV32I pipeline from `baseline_core/rtl`. Its software validates Ethernet, IPv4, UDP, and MoldUDP64 for the lab replay, applies the same ticket decision to ITCH Add Orders, and serializes the ticket including checksums. The hardware around it transfers bytes and timestamps. |
+| `legacy` | Historical RV32I pipeline from the bundled `legacy/rtl` (originally `baseline_core/rtl`). Its software validates Ethernet, IPv4, UDP, and MoldUDP64 for the lab replay, applies the same ticket decision to ITCH Add Orders, and serializes the ticket including checksums. The hardware around it transfers bytes and timestamps. |
 | `custom` | Full NettSend RX/TX RTL and strategy firmware with `PKT.*` packet reads. |
 | `load` | The same NettSend RTL and firmware strategy, using ordinary loads for packet reads. Release and send operations match `custom`. |
 
@@ -36,7 +36,7 @@ export XILINX_VIVADO=/software/xilinx-2025.1/2025.1/Vivado
 export PLATFORM_REPO_PATHS="$HOME/fpga_platforms/opt/xilinx/platforms"
 platform_id=xilinx_u55c_gen3x16_xdma_3_202210_1
 export U55C_PLATFORM="$PLATFORM_REPO_PATHS/$platform_id/$platform_id.xpfm"
-export U55C_IP_REPO="$HOME/NettSend-u55c/baseline_core/build/clock-ip-retry.AC4hf9/iprepo"
+export U55C_IP_REPO="$HOME/u55c-iprepo"
 
 make -C nettsend u55c-xo U55C_MODE=custom
 make -C nettsend u55c-xclbin U55C_MODE=custom
@@ -94,7 +94,7 @@ python3 nettsend/fpga/u55c/smoke.py ./nettsend-smoke-load --compare-custom ./net
 
 The comparison checks that the input files match and verifies both outputs against the same wire-format oracle. The ticket's ingress timestamp and UDP checksum can differ between boots. The reported ratio is baseline cycles divided by custom cycles, measured from the first accepted RX beat to the first accepted TX beat. PCIe submission occurs before the first timestamp and PCIe readback occurs after the second. The second ticket can wait for the host to release the first TX slot and is used for correctness. This test measures a single sample of packet replay latency.
 
-The [historical bring-up image](../../../baseline_core/README.md) uses the same historical CPU RTL with a different preloaded bid fixture and timer. Build a new `legacy` image here to run the matched workload.
+The historical bring-up image (preserved in the repository backup at `temp/baseline_core/`) uses the same historical CPU RTL with a different preloaded bid fixture and timer. Build a new `legacy` image here to run the matched workload.
 
 ## AXI-Lite register map
 

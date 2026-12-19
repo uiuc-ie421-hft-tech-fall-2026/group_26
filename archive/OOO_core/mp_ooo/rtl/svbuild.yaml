@@ -1,5 +1,0 @@
-top_tb:
-  compile_first:
-    - pkg/params.sv
-    - pkg/rv32im_types.sv
-    - pkg/cache_types.sv

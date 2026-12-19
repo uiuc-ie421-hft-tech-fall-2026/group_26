@@ -1,7 +1,11 @@
 # NettSend host + RTL build
 ROOT := $(abspath .)
-# Override with `make OOO=/path/to/mp_ooo ...` for another checkout layout.
-OOO ?= $(abspath ../archive/OOO_core/mp_ooo)
+# Bundled historical cache RTL. OOO remains an optional external checkout override.
+ifdef OOO
+CACHE_RTL := $(OOO)/rtl
+else
+CACHE_RTL := rtl/cache_legacy
+endif
 
 LLVM_PREFIX ?= $(shell if [ -x /opt/homebrew/opt/llvm/bin/clang ]; then echo /opt/homebrew/opt/llvm; \
 	elif [ -x /usr/local/opt/llvm/bin/clang ]; then echo /usr/local/opt/llvm; fi)
@@ -41,24 +45,24 @@ HOST_CFLAGS := -O2 -Wall -Wextra -std=c11 -DHOST_BUILD -Isw
 
 # Packages first
 PKG_SRCS := \
-	$(OOO)/rtl/pkg/params.sv \
-	$(OOO)/rtl/pkg/cache_types.sv \
-	$(OOO)/rtl/pkg/rv32im_types.sv \
+	$(CACHE_RTL)/pkg/params.sv \
+	$(CACHE_RTL)/pkg/cache_types.sv \
+	$(CACHE_RTL)/pkg/rv32im_types.sv \
 	rtl/pkg/nettsend_v1_pkg.sv \
 	rtl/pkg/types.sv
 
 HELPER_SRCS := \
-	$(OOO)/rtl/helpers/dp_ff_array.sv \
-	$(OOO)/rtl/helpers/dp_ff_array_rwr.sv \
-	$(OOO)/rtl/helpers/dp_ff_array_rwr2.sv \
-	$(OOO)/rtl/helpers/dp_ff_valid_array.sv \
-	$(OOO)/rtl/helpers/dp_ff_inflight_array.sv
+	$(CACHE_RTL)/helpers/dp_ff_array.sv \
+	$(CACHE_RTL)/helpers/dp_ff_array_rwr.sv \
+	$(CACHE_RTL)/helpers/dp_ff_array_rwr2.sv \
+	$(CACHE_RTL)/helpers/dp_ff_valid_array.sv \
+	$(CACHE_RTL)/helpers/dp_ff_inflight_array.sv
 
 CACHE_SRCS := \
-	$(OOO)/rtl/memory/cache_ro_dm_prf_nb.sv \
-	$(OOO)/rtl/memory/cache_nb_npp_4a.sv \
-	$(OOO)/rtl/memory/cache_arbiter.sv \
-	$(OOO)/rtl/memory/cache_adapter_nb.sv
+	$(CACHE_RTL)/memory/cache_ro_dm_prf_nb.sv \
+	$(CACHE_RTL)/memory/cache_nb_npp_4a.sv \
+	$(CACHE_RTL)/memory/cache_arbiter.sv \
+	$(CACHE_RTL)/memory/cache_adapter_nb.sv
 
 SRAM_SRCS := \
 	sim/sram/cache_ro_dm_data_array.sv \
@@ -138,7 +142,7 @@ check-verilator:
 	@command -v $(VERILATOR) >/dev/null 2>&1 || { echo "missing Verilator: $(VERILATOR)"; exit 1; }
 
 check-cache:
-	@test -f "$(OOO)/rtl/pkg/params.sv" || { echo "missing cache sources at $(OOO); set OOO=/path/to/mp_ooo"; exit 1; }
+	@test -f "$(CACHE_RTL)/pkg/params.sv" || { echo "missing cache sources at $(CACHE_RTL); set OOO=/path/to/mp_ooo"; exit 1; }
 
 contract:
 	$(PYTHON) tools/gen_contract.py
@@ -391,9 +395,9 @@ test-icache: asm check-verilator check-cache
 		-Mdir sim/obj_icache \
 		-Irtl -Irtl/pkg -Irtl/memory \
 		$(PKG_SRCS) $(HELPER_SRCS) $(SRAM_SRCS) \
-		$(OOO)/rtl/memory/cache_ro_dm_prf_nb.sv \
-		$(OOO)/rtl/memory/cache_arbiter.sv \
-		$(OOO)/rtl/memory/cache_adapter_nb.sv \
+		$(CACHE_RTL)/memory/cache_ro_dm_prf_nb.sv \
+		$(CACHE_RTL)/memory/cache_arbiter.sv \
+		$(CACHE_RTL)/memory/cache_adapter_nb.sv \
 		rtl/memory/icache_adapter.sv \
 		sim/dram_model.sv sim/tb_icache_adapter.sv
 	sim/obj_icache/Vtb_icache_adapter +PROG=tests/asm/alu_fwd.hex +SEED=7
@@ -403,9 +407,9 @@ test-dcache: check-verilator check-cache
 		-Mdir sim/obj_dcache \
 		-Irtl -Irtl/pkg -Irtl/memory \
 		$(PKG_SRCS) $(HELPER_SRCS) $(SRAM_SRCS) \
-		$(OOO)/rtl/memory/cache_nb_npp_4a.sv \
-		$(OOO)/rtl/memory/cache_arbiter.sv \
-		$(OOO)/rtl/memory/cache_adapter_nb.sv \
+		$(CACHE_RTL)/memory/cache_nb_npp_4a.sv \
+		$(CACHE_RTL)/memory/cache_arbiter.sv \
+		$(CACHE_RTL)/memory/cache_adapter_nb.sv \
 		rtl/memory/dcache_adapter.sv \
 		sim/dram_model.sv sim/tb_dcache_adapter.sv
 	sim/obj_dcache/Vtb_dcache_adapter +SEED=3

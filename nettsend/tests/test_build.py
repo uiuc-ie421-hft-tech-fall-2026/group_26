@@ -16,6 +16,10 @@ class BuildTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         shutil.copyfile(ROOT / "Makefile", self.root / "Makefile")
+        for name in ("u55c", "nettsend-cmac"):
+            destination = self.root / "fpga" / name
+            destination.mkdir(parents=True)
+            shutil.copyfile(ROOT / "fpga" / name / "build.mk", destination / "build.mk")
         for directory in ("tools", "tests/asm", "tests/fixtures", "sw", "cache/rtl/pkg", "sim/obj_pipeline", "sim/obj_integration"):
             (self.root / directory).mkdir(parents=True, exist_ok=True)
         (self.root / "cache/rtl/pkg/params.sv").write_text("")
@@ -82,6 +86,19 @@ class BuildTests(unittest.TestCase):
         result = self.run_make("check-cache", "OOO=/does/not/exist/cache")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("set OOO=", result.stdout)
+
+    def test_bundled_cache_sources_exist_without_external_checkout(self):
+        result = subprocess.run(
+            ["make", "-n", "test-integration", "OOO="], cwd=ROOT,
+            text=True, capture_output=True, timeout=20,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        sources = [word for word in result.stdout.split()
+                   if word.startswith("rtl/cache_legacy/") and word.endswith(".sv")]
+        self.assertEqual(len(set(sources)), 12)
+        for source in sources:
+            self.assertTrue((ROOT / source).is_file(), source)
+        self.assertNotIn("../archive", result.stdout)
 
 
 class Elf2HexTests(unittest.TestCase):
