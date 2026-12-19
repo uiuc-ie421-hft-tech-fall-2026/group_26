@@ -600,3 +600,6 @@ clean:
 		sim/obj_pkt_exec sim/obj_nettsend_mmio sim/obj_uvm_verilator sim/obj_uvm_verilator_rollover \
 		sim/obj_uvm_cases sim/obj_uvm sim/obj_uvm_sequences sim/obj_uvm_ownership sim/obj_uvm_rx sim/obj_uvm_tx sim/obj_uvm_e2e \
 		$(RX_SYSTEM_DIR) $(TX_TEST_DIR) $(TX_SERIAL_TEST_DIR) $(REPLAY_DIR)
+
+include fpga/u55c/build.mk
+include fpga/nettsend-cmac/build.mk
