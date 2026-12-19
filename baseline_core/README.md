@@ -16,14 +16,14 @@ The `images` target generates the ELF and RAM files independently of simulation.
 
 ## Build for the U55C on EWS
 
-Use the EWS 2025.1 tools and the U55C development platform from the [lab setup guide](../README.md#43-make-vitis-recognize-the-platform). Set `U55C_PLATFORM` to the full path of the installed `.xpfm`.
+Use the EWS 2025.1 tools and the U55C development platform from the [lab setup guide](../README.md#build-for-the-u55c). Set `U55C_PLATFORM` to the full path of the installed `.xpfm`.
 
 ```sh
 module load xilinx/2025.1
 make -C baseline_core xclbin U55C_PLATFORM="$U55C_PLATFORM"
 ```
 
-`make xo` runs the Vivado packaging script by itself and produces `build/baseline_core_kernel.xo`. The `xclbin` target then links it into `build/baseline_core.xclbin` for the installed shell. It selects clock index 2, which the lab platform reports as 100 MHz. Check `platforminfo` and set `U55C_CLOCK_ID` if using a different platform clock. Vivado packaging, timing closure, and on-card validation are pending. [AMD XO packaging](https://docs.amd.com/r/2025.1-English/ug1702-vitis-accelerated-reference/package_xo-Command) · [Lab platform clocks](../README.md#11-u55c-resources-and-hbm)
+`make xo` runs the Vivado packaging script by itself and produces `build/baseline_core_kernel.xo`. The `xclbin` target then links it into `build/baseline_core.xclbin` for the installed shell. It selects clock index 2, which the lab platform reports as 100 MHz. Check `platforminfo` and set `U55C_CLOCK_ID` if using a different platform clock. Vivado packaging, timing closure, and on-card validation are pending. [AMD XO packaging](https://docs.amd.com/r/2025.1-English/ug1702-vitis-accelerated-reference/package_xo-Command) · [Lab platform clocks](../README.md#build-for-the-u55c)
 
 ## Run the hardware smoke test
 
@@ -33,7 +33,7 @@ Build the host executable on an approved Linux development machine with XRT head
 make -C baseline_core host XILINX_XRT=/opt/xilinx/xrt
 ```
 
-Transfer `build/run_baseline` and `build/baseline_core.xclbin` to `hft01`. With authorized card access, load XRT, use `xrt-smi examine` to confirm the device address, and run the host tool with that BDF. The host tool loads the image as part of the test. [Lab execution guide](../README.md#9-use-hft01-and-xrt) · [AMD user-managed kernel API](https://docs.amd.com/r/2025.1-English/ug1700-vitis-accelerated-data-center/Working-with-User-Managed-Kernels)
+Transfer `build/run_baseline` and `build/baseline_core.xclbin` to `hft01`. With authorized card access, load XRT, use `xrt-smi examine` to confirm the device address, and run the host tool with that BDF. The host tool loads the image as part of the test. [Lab execution guide](../README.md#run-the-u55c-pcie-demo) · [AMD user-managed kernel API](https://docs.amd.com/r/2025.1-English/ug1700-vitis-accelerated-data-center/Working-with-User-Managed-Kernels)
 
 ```sh
 source /opt/xilinx/xrt/setup.sh

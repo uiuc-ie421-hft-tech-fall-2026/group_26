@@ -94,7 +94,7 @@ python3 nettsend/fpga/u55c/smoke.py ./nettsend-smoke-load --compare-custom ./net
 
 The comparison checks that the input files match and verifies both outputs against the same wire-format oracle. The ticket's ingress timestamp and UDP checksum can differ between boots. The reported ratio is baseline cycles divided by custom cycles, measured from the first accepted RX beat to the first accepted TX beat. PCIe submission occurs before the first timestamp and PCIe readback occurs after the second. The second ticket can wait for the host to release the first TX slot and is used for correctness. This test measures a single sample of packet replay latency.
 
-The historical bring-up image (preserved in the repository backup at `temp/baseline_core/`) uses the same historical CPU RTL with a different preloaded bid fixture and timer. Build a new `legacy` image here to run the matched workload.
+The [historical bring-up image](../../../baseline_core/README.md) uses the same historical CPU RTL with a different preloaded bid fixture and timer. Build a new `legacy` image here to run the matched workload.
 
 ## AXI-Lite register map
 
