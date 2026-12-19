@@ -89,7 +89,7 @@ int main(int argc, char** argv)
         }
         kernel.write_register(command, start);
         wait_status(kernel, running | armed, 5s, "Timed out waiting for NettSend to arm");
-        std::cout << "NettSend armed. Run wire_replay.py on the cabled hft05 interface." << std::endl;
+        std::cout << "NettSend armed. Send the test frames on the cabled interface." << std::endl;
         wait_status(kernel, finished, 90s, "Timed out waiting for the feed's end packet");
 
         const auto received = kernel.read_register(rx_frames);
@@ -97,7 +97,8 @@ int main(int argc, char** argv)
         const auto result = kernel.read_register(exit_status);
         std::cout << "RX frames forwarded=" << received << " TX frames accepted by CMAC=" << sent
                   << " firmware exit=" << result << '\n';
-        if (received != 2 || sent != 2 || result != 0)
+        // RX counts background traffic forwarded to the parser while armed.
+        if (received < 2 || sent != 2 || result != 0)
             throw std::runtime_error("Unexpected frame counts or firmware exit status");
 
         const auto ingress = read_timestamp(kernel, ingress_lo);

@@ -86,9 +86,27 @@ After the host prints `NettSend armed`, run the peer tool within 90 seconds in t
 python3 nettsend/fpga/nettsend-cmac/wire_replay.py "$PEER_IF" "$CMAC_SOURCE_MAC"
 ```
 
-The peer sends one order frame, validates both returned tickets including their checksums and sequence numbers, then sends the feed end marker. Successful FPGA output reports `RX frames forwarded=2 TX frames accepted by CMAC=2 firmware exit=0`. The demo assumes an isolated lab link and uses the current feed settings `192.0.2.10:16000 → 239.1.2.3:17000`, session `NETTSEND01`, and the toy order fixture. The peer tool captures raw Ethernet, so it can verify the reply to `192.0.2.2:18001` without configuring that IP on the peer.
+The peer sends one order frame, validates both returned tickets including their checksums and sequence numbers, then sends the feed end marker. The runner requires at least two RX frames forwarded, exactly two TX frames accepted by CMAC, and `firmware exit=0`. The RX count includes background frames forwarded to the parser while the design is armed. The demo uses the lab feed `192.0.2.10:16000 → 239.1.2.3:17000` and session `NETTSEND01`. The peer tool captures raw Ethernet and can verify replies to `192.0.2.2:18001` without configuring that IP on the peer.
 
 The FPGA result measures first-ticket cycles from RX start as seen by the NettSend wrapper to the first TX beat accepted by VNx. Cable time, peer NIC time and the CMAC crossings outside that interval require separate measurement. Use the matched `legacy` and `custom` PCIe replay builds for the baseline speedup. The wire demo establishes live NettSend RX and TX on the U55C.
+
+## 4. Replay selected Databento orders
+
+Prepare the PCAP as shown in the [root README](../../../README.md#replay-selected-databento-orders). The helper repackages two eligible Nasdaq ITCH orders and the session-end marker for the lab feed. The new capture has one second between those two frames. The test uses the fixed CMAC image in [`nettsend-cmac-fixed.tar.gz`](../nettsend-cmac-fixed.tar.gz). Its extracted `nettsend_cmac.xclbin` has SHA-256 `885599a6f265b543a50d6e749b99ea06aff46e9770931ab07585b3bf529c3592`.
+
+Use the assigned U55C user BDF and the cabled VNx interface in the procedure above. The recorded run used VNx interface `1` and `rs` FEC. After `run_cmac` reports that the link is aligned and NettSend is armed, run the following in the peer pane. This uses the lab's existing permissions for `tcpdump` and `tcpreplay`.
+
+```bash
+PEER_IF=ens1np0  # Confirm the cabled Mellanox interface.
+timeout -s INT 20s tcpdump -Q in -p -nn -X -i "$PEER_IF" -c 2 \
+  'udp and src host 192.0.2.1 and src port 18000 and dst port 18001 and udp[8:4] = 0x4e545344' &
+capture_pid=$!
+sleep 1
+/usr/bin/tcpreplay --intf1="$PEER_IF" "$HOME/cmac-databento.pcap" &&
+wait "$capture_pid"
+```
+
+The two input frames should produce two inbound `NTSD` ticket datagrams. Compare their price and share fields against the values printed by the preparation script. For the recorded capture, the two prices were `0x00012688` and `0x000109a0` in units of $0.0001, and each ticket quantity was `0x00000064` (100 shares). The FPGA reported `RX frames forwarded=4 TX frames accepted by CMAC=2 firmware exit=0` and 396 first-ticket cycles. Use `wire_replay.py` with the synthetic fixture for automatic full-frame and checksum validation.
 
 ## Local regression test
 

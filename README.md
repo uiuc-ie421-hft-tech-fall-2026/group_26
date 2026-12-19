@@ -6,9 +6,11 @@ NettSend explores a practical question: how much work can we remove between rece
 
 The project combines a custom RISC-V processor with hardware that validates incoming packets, manages message ownership, and constructs outgoing order tickets. A small C program makes the decision. Custom packet instructions let that program read network fields directly, and a guarded send operation hands the response back to hardware.
 
-For a trading system, responding quickly is only useful when the input is valid and the response is correct. NettSend therefore measures latency alongside packet checksums, feed sequencing, resource limits, and exact output bytes. It is an IE421/497 research prototype built around synthetic market-data fixtures and the AMD Alveo U55C.
+NettSend is an IE421/497 Group 26 research prototype for the AMD Alveo U55C. In the matched on-card replay, it reduced first-ticket latency from **5,027 to 395 cycles (12.73×)**. A separate live Ethernet run processed two Nasdaq ITCH orders selected from a Databento capture and returned both tickets over the physical link.
 
-[Results](#results-and-evidence) · [Quick start](#quick-start-without-an-fpga) · [Simulation](#run-the-replay-in-simulation) · [FPGA demo](#run-the-u55c-pcie-demo) · [Build hardware](#build-for-the-u55c) · [Troubleshooting](#current-limitations-and-troubleshooting)
+[Results](#results-and-evidence) · [Verification](#verification) · [Quick start](#quick-start-without-an-fpga) · [PCIe demo](#run-the-u55c-pcie-demo) · [Databento demo](#replay-selected-databento-orders) · [Troubleshooting](#current-limitations-and-troubleshooting)
+
+**Team.** Sreeram led architecture, Ethan led RTL, Daniel led UVM verification, and Constantine led FPGA bring-up.
 
 ## What the system does
 
@@ -44,7 +46,7 @@ The integrated version-1 system uses 16 KiB of instruction memory, 32 KiB of dat
 
 ## Results and evidence
 
-**The recorded simulation results show that packet-specific instructions reduce both work per decision and receive-to-transmit latency.** Keep the comparison boundary in view: changing only packet reads answers a different question from replacing software parsing and serialization with hardware.
+The instruction study holds the hardware path fixed and changes the packet reads. The PCIe benchmark compares the complete software and hardware packet paths. The CMAC run demonstrates live Ethernet with captured market data.
 
 ### Same system, different packet-read instructions
 
@@ -62,22 +64,35 @@ The matched latency sample contained 1,056 handled messages and 768 launched tic
 
 ### Full software path versus NettSend hardware path
 
-The [U55C replay demo record](nettsend/fpga/u55c/README.demo.md) reports **5,018 versus 398 cycles**, or **12.608× first-ticket speedup**, in an earlier simulation of the matched `legacy` and `custom` designs. That comparison includes hardware parsing and serialization as well as CPU and instruction differences. It must not be attributed to `PKT.*` alone.
+The recorded `hft01` run used the same 100 MHz clock, input bytes and strategy for both images. The historical RV32I path reads a memory-mapped frame, parses the feed in software and constructs the reply in software. NettSend parses and serializes in hardware and uses custom packet reads in its C strategy.
 
-These are recorded simulation results, not a fresh measurement of every current target. The later repository-isolation check reproduced both legacy tickets at 5,270 first-ticket cycles with LLVM 15 compatibility flags; it did not reproduce a paired custom result. Compiler, firmware, and source revision matter.
+| Mode | First ticket | At 100 MHz | Second ticket |
+| --- | ---: | ---: | --- |
+| Historical RV32I | 5,027 cycles | 50.27 µs | Passed under TX backpressure |
+| NettSend | 395 cycles | 3.95 µs | Passed under TX backpressure |
 
-### What has been demonstrated
+The first ticket was **12.727× faster** in this run. The fixture and frame oracle verify both complete ticket frames before reporting the ratio. The hardware timestamps run from the first accepted RX beat to the first accepted TX beat inside the FPGA application. Host PCIe submission and readback are outside that interval. The [PCIe demo guide](nettsend/fpga/u55c/README.demo.md) identifies the exact image pair and records the earlier **5,018 versus 398 cycles** simulation separately. The repository-isolation check reproduced the legacy simulation with LLVM 15 compatibility flags at 5,270 cycles and did not reproduce a paired custom result.
+
+Both tested images met the 10 ns application clock constraint. The routed application-clock setup slack was **+3.328 ns** for legacy and **+1.187 ns** for fixed custom. The per-kernel synthesis reports show the resource cost of moving packet handling into hardware. Legacy used 3,167 LUTs, 3,205 registers and 14 BRAM tiles. Fixed custom used 10,121 LUTs, 11,436 registers and 22 BRAM tiles.
+
+### Physical Ethernet with Databento market data
+
+On `hft05`, the U55C CMAC aligned with the Mellanox NIC using RS-FEC. The Linux peer replayed an order frame and a session-end frame. It captured two UDP ticket replies. The selected input orders were **VOXX, 100 shares at $7.54** and **AMDL, 100 shares at $6.80**. Each returned `ALPHA` buy ticket preserved the corresponding price and 100-share quantity.
+
+The host recorded four frames forwarded to RX, two TX frames accepted by CMAC, and a clean firmware exit. The RX count includes background traffic that reached the parser. First-ticket latency was **396 cycles (3.96 µs at 100 MHz)** from application RX start to the first TX beat accepted by the CMAC-side interface. The repeatable [replay preparation procedure](#replay-selected-databento-orders) selects two eligible ITCH messages, maps their stock locates to the lab's `ALPHA` slot, and rebuilds the network and MoldUDP64 headers for the configured feed. This paced test exercised the physical 100 GbE link. Sustained throughput, raw capture compatibility and external wire-to-wire latency remain future measurements.
+
+## Verification
+
+The [UVM environments](nettsend/uvm/README.md) exercise CPU retirement and memory behavior, packet ownership, RX feed handling, TX admission and serialization, and the complete firmware-driven RX-to-TX system. Seeded stimulus covers stalls and error cases. Monitors and scoreboards check architectural effects against a RISC-V instruction-set model, descriptor ordering, ticket contents and checksums, and transmit stability under backpressure. Coverage records what the tests exercised. The historical verification records and the hardware tests below cover specific revisions and workloads.
 
 | Evidence | Status |
 | --- | --- |
 | Packet ownership, feed validation, transmit formatting, and full replay | Detailed historical simulation records in [verification notes](nettsend/docs/). |
 | Independent ticket validation | Python oracle checks complete frame bytes, checksums, identifiers, and timestamps. |
 | Self-contained source layout | Cache simulations, integration tests, receive-system lint, and legacy U55C simulation passed in an isolated copy without the old `archive/` directory. |
-| PCIe FPGA images | The repository contains a legacy/custom bundle with `.xclbin` files, implementation reports, and build logs. |
+| PCIe FPGA images | The repository contains the tested legacy image and an earlier custom image with implementation reports. The successful run used a separately rebuilt custom image with the packet-offset fix. |
 | Current full regression | Not fully passing; known source and toolchain issues are listed [below](#current-limitations-and-troubleshooting). |
-| On-card speedup and physical Ethernet performance | Require a recorded successful run on the selected card. The checked-in demo documentation does not establish a final on-card speedup. |
-
-The PCIe replay measures from the first accepted receive beat to the first accepted transmit beat **inside the FPGA application**. Host submission and readback fall outside that interval. At a confirmed 100 MHz application clock, one cycle is 10 ns; converting cycles does not turn a simulated result into a hardware measurement.
+| Hardware demos | Both PCIe images returned two verified tickets on `hft01`. The physical CMAC test returned two UDP tickets on `hft05`. |
 
 ## Repository layout
 
@@ -116,7 +131,7 @@ cd NettSend
 git rev-parse HEAD
 ```
 
-Record the commit when collecting results. Use the current `main` checkout; older lab notes may refer to the pre-merge `u55c-impl` branch.
+Record the commit when collecting results. Older lab notes may refer to the pre-merge `u55c-impl` branch.
 
 | Work | Tools required |
 | --- | --- |
@@ -209,17 +224,21 @@ This demo replays raw Ethernet frames **through PCIe-controlled registers**. It 
 
 ### Prepare the image pair
 
-The checked-in [PCIe bundle](nettsend/fpga/nettsend-pcie-demo.tar.gz) contains both images and their implementation reports. Its documented source-build provenance still needs confirmation; preserve its reports and identify the exact images in any result. The [detailed demo guide](nettsend/fpga/u55c/README.demo.md) covers image metadata, timing, and platform checks.
+The checked-in [PCIe bundle](nettsend/fpga/nettsend-pcie-demo.tar.gz) contains the tested legacy image and an older custom image that timed out on `hft01`. For the recorded result, use the legacy image below and obtain the lab's separately rebuilt `nettsend-fixed-custom-hft01.tar.gz` from the team, or rebuild `custom` from source containing the [packet-read offset fix](https://github.com/IE421-497/NettSend/commit/937ee8c). The [demo guide](nettsend/fpga/u55c/README.demo.md) documents the tested image hashes, timing and platform checks.
 
 ```bash
 printf '%s  %s\n' \
   e637e9cf01acf08c168426f51783937285731c2aef1b10f0361be826aade8d0d \
-  nettsend/fpga/nettsend-pcie-demo.tar.gz | sha256sum -c -
+  nettsend/fpga/nettsend-pcie-demo.tar.gz | sha256sum -c - &&
 
-bundle=$(mktemp -d "$HOME/nettsend-pcie-demo.XXXXXX")
-tar -xzf nettsend/fpga/nettsend-pcie-demo.tar.gz -C "$bundle"
+bundle=$(mktemp -d "$HOME/nettsend-pcie-demo.XXXXXX") &&
+tar -xzf nettsend/fpga/nettsend-pcie-demo.tar.gz -C "$bundle" \
+  legacy/link.ByzR44/nettsend_u55c.xclbin &&
 export LEGACY_XCLBIN="$bundle/legacy/link.ByzR44/nettsend_u55c.xclbin"
-export CUSTOM_XCLBIN="$bundle/custom/link.KSJ5pv/nettsend_u55c.xclbin"
+
+# Set this to the verified fixed custom image extracted from the lab archive,
+# or to the custom image from a new build containing the fix.
+export CUSTOM_XCLBIN=/absolute/path/to/fixed/custom/nettsend_u55c.xclbin
 ```
 
 Alternatively, set these two variables to a newly built, matched pair from the same source revision. Keep the mode directories: both images have the same filename and kernel name.
@@ -276,6 +295,8 @@ Keep `host.log`, `tickets.txt`, `comparison.txt`, image hashes, source commit, a
 
 Build firmware first, package it with RTL into `.xo` kernel files, then link each kernel against the U55C platform to produce an `.xclbin`.
 
+Bring-up exposed three distinct failures. A controlled synthesis check identified a working clock-adapter IP variant for the lab platform. A CMAC receive-control feedback loop blocked implementation until it was removed. The first custom PCIe image built successfully and then timed out on the board. A synthesized-netlist replay reproduced the failure and isolated it to the packet-read offset path. The forwarded-operand declaration fix was verified in netlist simulation and in the rebuilt on-card replay.
+
 ```bash
 make -C nettsend u55c-images U55C_MODE=legacy
 make -C nettsend u55c-images U55C_MODE=custom
@@ -311,9 +332,25 @@ Each link prints a new `link.*` output directory. Preserve the successful direct
 
 The separate [CMAC workflow](nettsend/fpga/nettsend-cmac/README.md) connects NettSend to the U55C's physical Ethernet port through AMD VNx. It requires the vendor Ethernet project, CMAC license, matching QSFP/NIC setup, source and peer MAC addresses, and compatible FEC settings.
 
-Its targets are `cmac-images`, `cmac-test`, `cmac-xo`, `cmac-xclbin`, and `cmac-host`, all invoked with `make -C nettsend`. The FPGA host runner is `run_cmac`; the peer sends and checks frames with `wire_replay.py`. Follow that guide for the two-terminal procedure and port-specific configuration.
+Its targets are `cmac-images`, `cmac-test`, `cmac-xo`, `cmac-xclbin`, and `cmac-host`, all invoked with `make -C nettsend`. The FPGA host runner is `run_cmac`. The peer can use `wire_replay.py` for the synthetic fixture or `tcpreplay` and `tcpdump` for the Databento-derived fixture.
 
 A 100 GbE physical link does not mean this application sustains 100 Gb/s. Its 512-bit application stream at 100 MHz has a raw ceiling of 51.2 Gb/s before stalls and processing limits. The wire demo is a paced functional test; sustained rate, loss, and external wire-to-wire latency need separate measurements.
+
+### Replay selected Databento orders
+
+[prepare-databento-cmac.py](nettsend/fpga/nettsend-cmac/prepare-databento-cmac.py) reads a classic Ethernet PCAP or a `.pcap.zst` with `zstd` installed. It accepts frames with an optional single 802.1Q tag, selects the first two compatible sell Add Orders from IPv4 UDP/MoldUDP64, and copies their prices and quantities into a new two-frame lab PCAP. It uses the lab's multicast feed address, UDP ports, session and starting sequence, then appends the end-of-session frame. The original capture stays on the lab host.
+
+Run on `hft05` from the repo root with the assigned CMAC link. The [wire guide](nettsend/fpga/nettsend-cmac/README.md#4-replay-selected-databento-orders) shows how to arm the fixed image and capture the replies.
+
+```bash
+PEER_IF=ens1np0  # Confirm the Mellanox interface cabled to the U55C.
+capture=/mnt/md/xnas_pcaps/20250203/ny4-xnas-tvitch-a-20250203T143000.pcap.zst
+python3 nettsend/fpga/nettsend-cmac/prepare-databento-cmac.py \
+  "$capture" "$HOME/cmac-databento.pcap" \
+  --peer-mac "$(cat "/sys/class/net/$PEER_IF/address")"
+```
+
+The helper prints the original symbols, prices and quantities alongside the expected ticket quantities. The FPGA processes the selected orders under the lab's `ALPHA` symbol configuration. Unmodified exchange captures can have VLAN headers, feed identifiers, symbol locates and timing outside the current firmware contract.
 
 ### Standalone baseline
 
@@ -343,7 +380,7 @@ The feed implementation supports a defined subset: untagged Ethernet, IPv4 witho
 
 ## Extending the project
 
-The most useful next steps are to make the full regression reproducible, pin a working firmware toolchain, and collect repeated on-card measurements with exact image provenance. Beyond that, the architecture supports experiments with richer strategies, additional message types, different queue capacities, and stronger sustained-load characterization.
+Next steps are to make the full regression reproducible, pin a working firmware toolchain, and collect repeated on-card measurements with exact image provenance. Native exchange replay would add VLAN handling and configurable feed and symbol mapping, followed by sustained-rate, loss and latency-distribution measurements.
 
 Change the decision rule in [sw/rx_replay.c](nettsend/sw/rx_replay.c), and update the matching fixture/oracle expectations. Change shared interface definitions in [contracts/nettsend_v1.json](nettsend/contracts/nettsend_v1.json), then regenerate and check them:
 

@@ -2,35 +2,19 @@
 
 Run the same Ethernet order fixture through `legacy` and `custom` on the same U55C. Verify the two tickets returned by each design and report the first-ticket speedup. The host injects and retrieves the raw frame bytes through PCIe and the XRT-controlled AXI-Lite registers. The benchmark can run with the QSFP ports disconnected.
 
-## Use the images already in Git
+## Recorded hardware run and image selection
 
-Commit `7356b4f` added [`nettsend/fpga/nettsend-pcie-demo.tar.gz`](../nettsend-pcie-demo.tar.gz) with both finished hardware images, the routed timing reports, and the Vitis logs. Both hardware links completed. Offline inspection confirmed that each XCLBIN is a partial image for `xilinx_u55c_gen3x16_xdma_3_202210_1` with `nettsend_u55c_kernel` and interface UUID `b7ac1abe-1e3e-1cb6-86d5-a81232452676`. The original build source revision and the on-card benchmark still need confirmation. [AMD XRT binary format](https://xilinx.github.io/XRT/2023.1/html/formats.html)
+On `hft01` the legacy image returned its first ticket in **5,027 cycles**, and the fixed custom image returned its first ticket in **395 cycles** at the same 100 MHz clock. The checker passed the second ticket under TX backpressure for both images, then reported **12.727×**.
 
-On the Linux lab host, pull `u55c-impl` in `~/NettSend-u55c` and run the following once. It verifies the archive against the EWS checksum and sets up the paths used by the benchmark. Then complete the read-only checks in [section 5](#5-inspect-the-files-and-build-the-linux-host-runner).
+The legacy image comes from the checked-in [PCIe archive](../nettsend-pcie-demo.tar.gz). That archive also contains an older custom image that timed out on the board. The corrected custom image is in the team-held `nettsend-fixed-custom-hft01.tar.gz` archive, built from `937ee8c939d27b74af199b8a2cedd85d551d8529`. The fixed archive includes the build inputs, link log, routed report and image metadata. To rerun with newly generated images, use [the build procedure](#3-build-the-pair-on-ews-if-needed) and keep their reports and hashes.
 
-```bash
-(
-  set -eo pipefail
-  cd "$HOME/NettSend-u55c"
-  archive=nettsend/fpga/nettsend-pcie-demo.tar.gz
-  bundle="$HOME/nettsend-pcie-demo"
-  test ! -e "$bundle" || { echo "Bundle already exists at $bundle"; exit 1; }
+| Image from the successful run | SHA-256 |
+| --- | --- |
+| `legacy/link.ByzR44/nettsend_u55c.xclbin` | `76d6bd200f20b5ecfc96d94785c9abb5c77af65a762518f96f8c4961e6ed4587` |
+| `nettsend-fixed-custom-hft01/nettsend_u55c.xclbin` | `928c06fb38fdf7ef0492ba4f9c13be603e097e69ab4f90d45af150231c7010ba` |
 
-  printf '%s  %s\n' e637e9cf01acf08c168426f51783937285731c2aef1b10f0361be826aade8d0d "$archive" | sha256sum -c -
-  mkdir "$bundle"
-  tar -xzf "$archive" -C "$bundle"
-  ln -s link.ByzR44/nettsend_u55c.xclbin "$bundle/legacy/nettsend_u55c.xclbin"
-  ln -s link.KSJ5pv/nettsend_u55c.xclbin "$bundle/custom/nettsend_u55c.xclbin"
-  git log -1 --format=%H -- "$archive" > "$bundle/archive-commit.txt"
+To use the recorded pair with sections 5 and 6, place the verified images at `~/nettsend-pcie-demo/legacy/nettsend_u55c.xclbin` and `~/nettsend-pcie-demo/custom/nettsend_u55c.xclbin`. Put the two expected hashes above in `~/nettsend-pcie-demo/SHA256SUMS` with those relative paths. Then complete the read-only checks in [section 5](#5-inspect-the-files-and-build-the-linux-host-runner). The [root README](../../../README.md#run-the-u55c-pcie-demo) also accepts explicit image paths.
 
-  cd "$bundle"
-  cat > SHA256SUMS <<'HASHES'
-76d6bd200f20b5ecfc96d94785c9abb5c77af65a762518f96f8c4961e6ed4587  legacy/nettsend_u55c.xclbin
-250d767bb159112365f15c8567160341a608cd2e2337a52ec2047dd519c231b7  custom/nettsend_u55c.xclbin
-HASHES
-  sha256sum -c SHA256SUMS
-)
-```
 
 ## 1. Verify the images before using the card
 
@@ -38,7 +22,7 @@ Both modes use the same `nettsend_u55c_kernel` wrapper. Its top-level ports are 
 
 This is the expected Alveo application loading path. XRT checks the image's interface UUID against the installed shell, and Vitis checks that the design fits the reconfigurable region. A bad kernel can still hang application transactions or temporarily put the device out of service. The source, simulation, and archived implementation results give evidence about the bundled design. Check the actual lab card and complete the on-card test before signing off the demo. [AMD XRT partition and AXI protection](https://xilinx.github.io/XRT/2022.1/html/security.html)
 
-The local Verilator check verified both tickets for each mode. It measured 5,018 cycles for `legacy` and 398 cycles for `custom`, a simulated speedup of 12.608×. Use a successful on-card run for the hardware result.
+The earlier local Verilator check verified both tickets for each mode. It measured 5,018 cycles for `legacy` and 398 cycles for `custom`, a simulated speedup of 12.608×.
 
 | Check | Evidence to collect before loading |
 | --- | --- |
@@ -52,11 +36,11 @@ For a hardware load error, record the exact XRT message and BDF and stop the run
 
 ## 2. Get the source and identify the correct pair
 
-Use the `u55c-impl` branch in your own checkout. The matched replay build was introduced in commit `8309135`. Build both modes from the same source revision, and use that revision for the host runner and fixture checker. If you already have a checkout, switch and pull there.
+Use a checkout with the packet-read offset fix `937ee8c`. The matched replay build was introduced in commit `8309135` and merged into `main`. For new builds, use the same source revision for both modes and for the host runner and fixture checker.
 
 ```bash
 cd "$HOME"
-git clone --branch u55c-impl https://github.com/IE421-497/NettSend.git NettSend-u55c
+git clone --branch main https://github.com/IE421-497/NettSend.git NettSend-u55c
 cd "$HOME/NettSend-u55c"
 git log -1 --oneline
 ```
@@ -125,14 +109,14 @@ find "$run/_x" -type f \( -iname '*timing*summary*.rpt' \
 
 Keep the final routed timing summary, the implementation utilization report, and `ews-link.log` with the corresponding image or in the team artifact store. Use the **Design Timing Summary** and **Clock Summary** from final implementation, including post-route physical optimization if it ran. Confirm nonnegative worst setup and hold slack and zero failing setup and hold endpoints. Record both clock periods and the following values in a short text or Markdown results file. Use the same utilization scope for both modes when comparing LUTs, FFs, BRAM, or DSPs. [AMD timing closure guide](https://docs.amd.com/r/2025.1-English/ug1388-acap-system-integration-validation-methodology/Timing-Closure)
 
-These are the final routed **design-wide** figures in the bundled reports. Each image's replay kernel timing paths use `io_clk_freerun_00_clk_p` with a 10 ns period. The corresponding clock-domain setup slack is `+3.328 ns` for legacy and `+0.942 ns` for custom. Both clock domains have `+0.011 ns` hold slack. The design-wide setup and hold figures below include the remaining shell clocks.
+These are the final routed **design-wide** figures for the successful on-card pair. Both replay kernels use `io_clk_freerun_00_clk_p` with a 10 ns period. The corresponding clock-domain setup slack is `+3.328 ns` for legacy and `+1.187 ns` for fixed custom. Both clock domains have `+0.011 ns` hold slack. The design-wide setup and hold figures below include the remaining shell clocks.
 
 | Mode | Replay clock | WNS / TNS (ns) | Setup failing endpoints | WHS / THS (ns) | Hold failing endpoints |
 | --- | --- | --- | --- | --- | --- |
 | `legacy` | 100 MHz | +0.003 / 0.000 | 0 | +0.009 / 0.000 | 0 |
-| `custom` | 100 MHz | +0.003 / 0.000 | 0 | +0.009 / 0.000 | 0 |
+| Fixed `custom` | 100 MHz | +0.003 / 0.000 | 0 | +0.009 / 0.000 | 0 |
 
-The bundled timing summary for each mode is under its `link.*` directory at `_x/reports/link/imp/impl_1_hw_bb_locked_timing_summary_routed.rpt`. The per-kernel synthesis utilization report under `_x/reports/link/syn/` lists 3,167 LUTs, 3,205 registers, and 14 BRAM tiles for legacy, and 10,102 LUTs, 11,436 registers, and 22 BRAM tiles for custom. These are kernel-only synthesis counts.
+The legacy archive keeps its timing and utilization reports under `legacy/link.ByzR44/_x/reports/link`. The fixed custom archive keeps them as `reports/routed-timing.rpt` and `reports/kernel-synth-utilization.rpt`. Kernel-only synthesis counts were 3,167 LUTs, 3,205 registers and 14 BRAM tiles for legacy, and 10,121 LUTs, 11,436 registers and 22 BRAM tiles for fixed custom.
 
 The team can commit that summary with the source commit and image checksums. Bring the original reports to the demo so the timing and utilization are traceable to the two files you load.
 
@@ -193,11 +177,7 @@ cd "$HOME/NettSend-u55c"
 source /opt/xilinx/xrt/setup.sh
 
 bundle="$HOME/nettsend-pcie-demo"
-if [ -f "$bundle/source-commit.txt" ]; then
-  cat "$bundle/source-commit.txt"
-else
-  cat "$bundle/archive-commit.txt"
-fi
+if [ -f "$bundle/source-commit.txt" ]; then cat "$bundle/source-commit.txt"; fi
 git rev-parse HEAD
 (cd "$bundle" && sha256sum -c SHA256SUMS)
 
